@@ -16,6 +16,16 @@ function Check {
     else { $script:Fail++; Write-Host ('FAIL  ' + $Name + $(if ($Detail) { '  -> ' + $Detail } else { '' })) -ForegroundColor Red }
 }
 function J { param($v) return (@(ConvertTo-PiArray $v) -join ',') }
+# Internal names that must never reach the screen (CONTRACTS.md "Console text"): Method / Source / Kind values,
+# enum words, stage words, a zero-based attempt counter. Option ids of the fixture are added per case.
+$script:BadTokens = '\b(SharedQueue|VendorDriverOnly|VendorUniversal|VendorScanDriver|VendorSuite|StoreApp|WindowsUpdate|BuiltIn|DriverlessScan|Handoff|Builtin|TcpIp|PlugInUsb|ExistingQueue|ManualDownload|InteractiveInstaller|PickPrinter|NeedsInput|OptionId|Verdict|UserInputNeeded)\b|attempt 0|\$null|plan\.json|options\.json|device\.json'
+function Find-BadText {
+    param([string]$Text, $OptionIds)
+    $hits = @()
+    if ($Text -cmatch $script:BadTokens) { $hits += $Matches[0] }
+    foreach ($id in @(ConvertTo-PiArray $OptionIds)) { if ($id -and $Text.Contains([string]$id)) { $hits += [string]$id } }
+    return $hits
+}
 
 $nbDir = Join-Path $here 'fixtures\decide\network-brother'
 $policyPath = Join-Path $root 'policy.json'
@@ -63,6 +73,11 @@ foreach ($c in $cases) {
     Check ($n + ': plan.Options holds every option the attempts use') ($missing.Count -eq 0) ($missing -join ',')
     $noReason = @(@(ConvertTo-PiArray $plan.Reasons) | Where-Object { -not $_.Reason })
     Check ($n + ': every option has a plain-English reason') ($noReason.Count -eq 0)
+    $allIds = @(@(ConvertTo-PiArray $opt.Options) | ForEach-Object { $_.Id })
+    $badR = @(); foreach ($r in @(ConvertTo-PiArray $plan.Reasons)) { $badR += @(Find-BadText ([string]$r.Reason) $allIds) }
+    Check ($n + ': Reason texts carry no option id or method name') ($badR.Count -eq 0) ($badR -join ',')
+    $badU = @(); foreach ($u in @(ConvertTo-PiArray $plan.UserInputNeeded)) { $badU += @(Find-BadText ([string]$u.Text) $allIds) }
+    Check ($n + ': input-needed texts carry no option id or method name') ($badU.Count -eq 0) ($badU -join ',')
     Check ($n + ': Reasons covers every input option') (@(@(ConvertTo-PiArray $plan.Reasons)).Count -eq @(@(ConvertTo-PiArray $opt.Options)).Count)
 }
 
@@ -84,6 +99,25 @@ Check 'empty options give an empty plan' ($p3.Print.Chosen -eq '' -and @($p3.Att
 $p4 = Get-PiInstallPlan -Device $qDev -Pc $qPc -Options $qOpt -Policy (Read-PiJson $policyPath) -CreatedAt 'x'
 $p5 = Get-PiInstallPlan -Device $qDev -Pc $qPc -Options $qOpt -Policy (Read-PiJson $policyPath) -CreatedAt 'x'
 Check 'Get-PiInstallPlan is deterministic' ((ConvertTo-Json $p4 -Depth 20) -eq (ConvertTo-Json $p5 -Depth 20))
+
+# ---- the console output of 4-Decide is plain words (fixtures with different shapes) ------------------------------
+foreach ($cn in 'network-brother', 'handoff-chosen', 'usb-unplugged', 'existing-wsd-queue', 'no-catalog', 'protected-print-mode') {
+    $cd = Join-Path $here ('fixtures\decide\' + $cn)
+    if (-not (Test-Path -LiteralPath $cd)) { continue }
+    $t = Join-Path $env:TEMP ('pi-decide-txt-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    try {
+        New-Item -ItemType Directory -Path $t -Force | Out-Null
+        foreach ($f in 'device.json', 'pc.json', 'options.json') { Copy-Item -LiteralPath (Join-Path $cd $f) -Destination $t }
+        $o = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'engine\4-Decide.ps1') -RunRoot $t 2>&1) -join "`n"
+        $ids = @(@(ConvertTo-PiArray (Read-PiJson (Join-Path $cd 'options.json')).Options) | ForEach-Object { $_.Id })
+        $bad = @(Find-BadText $o $ids)
+        Check ($cn + ': 4-Decide console text has no ids or method names') ($bad.Count -eq 0) ($bad -join ',')
+        Check ($cn + ': 4-Decide says what it will print with') ($o -match 'The plan for ' -and ($o -match 'Print with: ' -or $o -match 'cannot be installed'))
+        if ($cn -eq 'handoff-chosen') {
+            Check 'hand-off plan: tells the technician to download, with a Download page line' ($o -match 'You will download ' -and $o -match '(?m)^  Download page: https://')
+        }
+    } finally { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue }
+}
 
 # ---- stage 4 end to end on a copy of a fixture run folder ----------------------------------------------------
 $tmp = Join-Path $env:TEMP ('pi-decide-' + [guid]::NewGuid().ToString('N').Substring(0, 8))

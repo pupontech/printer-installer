@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'PrinterInstaller.Common.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'Discovery.psm1') -Force -DisableNameChecking
 
-if (-not $RunRoot) { Exit-Pi -Code BadInput -Message '2-Identify: -RunRoot is required.' }
+if (-not $RunRoot) { Exit-Pi -Code BadInput -Message 'The installer was started without a run folder.' }
 $RunRoot = Initialize-PiRun -RunRoot $RunRoot -Stage '2-Identify'
 
 function Get-WppState {
@@ -67,20 +67,22 @@ function Join-Words { param([string[]]$W) return ((@($W) | Where-Object { $_ }) 
 
 try {
     $found = Read-PiJson -Path (Join-Path $RunRoot 'found.json')
-    if ($null -eq $found) { Exit-Pi -Code BadInput -Message 'found.json is missing or not valid. Run stage 1 first.' }
+    if ($null -eq $found) { Exit-Pi -Code BadInput -Message 'No printer has been chosen yet. Run the printer search first.' }
     $printers = @(ConvertTo-PiArray (Get-PiProp $found 'Printers'))
     $sel = [int](Get-PiProp $found 'Selected' -1)
-    if ($sel -lt 0 -or $sel -ge $printers.Count) { Exit-Pi -Code BadInput -Message 'found.json has no selected printer.' }
+    if ($sel -lt 0 -or $sel -ge $printers.Count) { Exit-Pi -Code BadInput -Message 'No printer has been chosen yet. Run the printer search first.' }
     $f = $printers[$sel]
     $conn = [string](Get-PiProp $f 'Connection' 'Network')
     $address = [string](Get-PiProp $f 'Address' '')
     $hostName = [string](Get-PiProp $f 'HostName' '')
     $sharePath = [string](Get-PiProp $f 'SharePath' '')
     $usbId = [string](Get-PiProp $f 'UsbInstanceId' '')
-    Write-PiLog ('Identifying: {0} {1} {2}{3}{4}' -f $conn, $address, $hostName, $sharePath, $usbId) -Show
+    Write-PiLog ('Identifying: {0} {1} {2}{3}{4}' -f $conn, $address, $hostName, $sharePath, $usbId)
+    $pickedText = Get-PiPrinterText ([pscustomobject]@{ Manufacturer = [string](Get-PiProp $f 'Manufacturer' ''); Model = (ConvertTo-PiModelName ([string](Get-PiProp $f 'Model' ''))); Connection = $conn; Address = $address; SharePath = $sharePath })
+    Write-PiLog ('Checking {0}...' -f $pickedText) -Show
 
     # ---- the PC ---------------------------------------------------------------------------
-    Write-PiLog 'Reading this PC ...' -Show
+    Write-PiLog 'Reading the settings of this PC...' -Show
     $os = $null
     try { $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop } catch { }
     $build = 0
@@ -99,7 +101,9 @@ try {
         ExistingQueues = @($queues); InstalledDrivers = @($drivers)
     }
     Write-PiJson -Path (Join-Path $RunRoot 'pc.json') -Object $pc
-    Write-PiLog ('PC: {0}, build {1}, {2}, protected print mode {3}, {4} queue(s), {5} driver(s).' -f $pc.OsCaption, $pc.OsBuild, $pc.Architecture, $pc.ProtectedPrintMode, $queues.Count, $drivers.Count) -Show
+    Write-PiLog ('PC: {0}, build {1}, {2}, protected print mode {3}, {4} queue(s), {5} driver(s).' -f $pc.OsCaption, $pc.OsBuild, $pc.Architecture, $pc.ProtectedPrintMode, $queues.Count, $drivers.Count)
+    Write-PiLog ('This PC runs {0} ({1}).' -f $(if ($pc.OsCaption) { ($pc.OsCaption -replace '^Microsoft\s+', '') } else { 'Windows' }), $pc.Architecture) -Show
+    if ($wpp) { Write-PiLog 'Windows protected print mode is on. Only driverless printing (IPP) is allowed on this PC.' -Level Warn -Show }
 
     # ---- the printer ----------------------------------------------------------------------
     $identifiedBy = New-Object System.Collections.ArrayList
@@ -117,7 +121,7 @@ try {
             foreach ($q in @(Get-PiExistingQueues -ComputerName $server)) {
                 if (($q.ShareName -ieq $qn -or $q.Name -ieq $qn) -and $q.HostAddress) { $address = $q.HostAddress; break }
             }
-            if ($address) { Write-PiLog ('The shared queue prints to {0}.' -f $address) -Show }
+            if ($address) { Write-PiLog ('The shared queue prints to {0}.' -f $address) }
         }
     }
 
@@ -131,7 +135,8 @@ try {
     $mdlGuess = [string](Get-PiProp $f 'Model' '')
 
     if ($address) {
-        Write-PiLog ('Asking the printer at {0} ...' -f $address) -Show
+        Write-PiLog 'Asking the printer what it is...' -Show
+        Write-PiLog ('Asking the printer at {0}.' -f $address)
         $ports = Test-PiPortsOpen -Address $address -Ports @(9100, 631, 515, 80, 443) -TimeoutMs 1500
         # SNMP (v1, community public). If sysDescr gets no answer, skip the rest.
         $v = Get-PiSnmpValue -Address $address -Oid '1.3.6.1.2.1.1.1.0'
@@ -261,10 +266,22 @@ try {
     }
     Write-PiJson -Path (Join-Path $RunRoot 'device.json') -Object $device
 
-    Write-PiLog ('Printer: {0} {1} (vendor {2}) at {3}{4}{5}' -f $manufacturer, $model, $vendor, $address, $sharePath, $usbId) -Level Ok -Show
-    Write-PiLog ('  IPP {0}, SNMP {1}, eSCL {2}, WSD scan {3}, multifunction {4}, command sets: {5}' -f [bool]$ippInfo, $snmpReach, $escl, $wsdScan, $isMfp, (@($cmds) -join ',')) -Show
-    if (-not $model) { Write-PiLog 'The printer model could not be read. The plan will fall back to driverless methods and the hand-off.' -Level Warn -Show }
+    Write-PiLog ('Printer: {0} {1} (vendor {2}) at {3}{4}{5}' -f $manufacturer, $model, $vendor, $address, $sharePath, $usbId)
+    Write-PiLog ('  IPP {0}, SNMP {1}, eSCL {2}, WSD scan {3}, multifunction {4}, command sets: {5}' -f [bool]$ippInfo, $snmpReach, $escl, $wsdScan, $isMfp, (@($cmds) -join ','))
+    $devText = Get-PiPrinterText ([pscustomobject]@{ Manufacturer = $manufacturer; Vendor = $vendor; Model = $model; Connection = $conn; Address = $address; SharePath = $sharePath })
+    if ($model) {
+        Write-PiLog ('Found {0}.' -f $devText) -Level Ok -Show
+        if ($isMfp) { Write-PiLog '  It can print and scan.' -Show } else { Write-PiLog '  It prints only (no scanner was found).' -Show }
+    } else {
+        Write-PiLog 'The printer model could not be read.' -Level Warn -Show
+        Write-PiLog '  Only Windows built-in printing and a manual driver download can be offered.' -Level Warn -Show
+    }
+    if ($address -and -not $snmpReach -and -not $ippInfo -and -not (@($ports.Keys | Where-Object { $ports[$_] }).Count)) {
+        Write-PiLog 'The printer did not answer on the network. Check that it is on and the address is right.' -Level Warn -Show
+    }
+    if ($conn -eq 'Usb' -and -not $usbId) { Write-PiLog 'The printer is not plugged in on USB yet. The install will ask you to plug it in.' -Show }
     Exit-Pi -Code Ok
 } catch {
-    Exit-Pi -Code Error -Message ('2-Identify failed: ' + $_.Exception.Message)
+    Write-PiLog ('2-Identify failed: ' + $_.Exception.Message) -Level Error
+    Exit-Pi -Code Error -Message 'Could not identify the printer. The details are in the run log.'
 }

@@ -298,7 +298,7 @@
       <RowDefinition Height="10"/>
       <!-- The console row and the step-list column are named: the script narrows them on small or
            heavily scaled screens (compact layout). -->
-      <RowDefinition x:Name="RowConsole" Height="170" MinHeight="70"/>
+      <RowDefinition x:Name="RowConsole" Height="220" MinHeight="70"/>
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
@@ -396,12 +396,12 @@
             <Button x:Name="BtnCopy" Style="{StaticResource Button.Ghost}" Foreground="{DynamicResource Brush.ConsoleMuted}" Content="Copy"/>
             <Button x:Name="BtnOpenLog" Style="{StaticResource Button.Ghost}" Foreground="{DynamicResource Brush.ConsoleMuted}" Content="Open log" IsEnabled="False"/>
           </StackPanel>
-          <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.ConsoleMuted}" VerticalAlignment="Center" Text="CONSOLE OUTPUT (LIVE)"/>
+          <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.ConsoleMuted}" VerticalAlignment="Center" Text="What is happening"/>
         </DockPanel>
-        <TextBox x:Name="ConsoleBox" Grid.Row="1" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
+        <TextBox x:Name="ConsoleBox" Grid.Row="1" IsReadOnly="True" FontFamily="Consolas" FontSize="14"
                  Background="Transparent" Foreground="{DynamicResource Brush.ConsoleFg}" BorderThickness="0" Padding="0"
                  CaretBrush="{DynamicResource Brush.ConsoleFg}" SelectionBrush="{DynamicResource Brush.Primary}"
-                 TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"/>
       </Grid>
     </Border>
 

@@ -16,20 +16,21 @@ Import-Module (Join-Path $PSScriptRoot 'PrinterInstaller.Common.psm1') -Force -D
 Import-Module (Join-Path $PSScriptRoot 'Push.Helpers.psm1') -Force -DisableNameChecking
 
 try {
-    if (-not (Test-Path -LiteralPath $RecipeDir)) { Exit-Pi -Code BadInput -Message ('RecipeDir not found: ' + $RecipeDir) }
+    if (-not (Test-Path -LiteralPath $RecipeDir)) { Exit-Pi -Code BadInput -Message ('The install folder was not found: ' + $RecipeDir) }
     $RecipeDir = (Resolve-Path -LiteralPath $RecipeDir).ProviderPath.TrimEnd('\')
     [void](Initialize-PiRun -RunRoot (Split-Path -Parent $RecipeDir) -Stage 'Export-Kit')
     $v = Test-PiRecipeFolder -RecipeDir $RecipeDir
-    if ($null -eq $v.Recipe) { Exit-Pi -Code BadInput -Message 'recipe.json is missing or not valid' }
+    if ($null -eq $v.Recipe) { Exit-Pi -Code BadInput -Message 'The install folder does not hold a usable install description.' }
     if (-not $v.Ok) {
         foreach ($p in $v.Problems) { Write-PiLog ('  - ' + $p) -Level Error -Show }
-        Exit-Pi -Code BadInput -Message 'The recipe package is not intact; refusing to build a kit from it.'
+        Exit-Pi -Code BadInput -Message 'The driver files are not intact, so no kit was made.'
     }
     $kit = New-PiKit -RecipeDir $RecipeDir -OutDir $OutDir -Zip:$Zip
-    Write-PiLog ('Kit folder: ' + $kit.KitDir) -Level Ok -Show
-    if ($kit.ZipPath) { Write-PiLog ('Zip: ' + $kit.ZipPath) -Level Ok -Show }
-    Write-PiLog 'On the target PC: double-click Install-Printer.bat (README.txt explains what it does and how to undo it).' -Show
-    Exit-Pi -Code Ok -Message 'Kit written.'
+    Write-PiLog ('The kit is in this folder: ' + $kit.KitDir) -Level Ok -Show
+    if ($kit.ZipPath) { Write-PiLog ('The same kit as one zip file: ' + $kit.ZipPath) -Level Ok -Show }
+    Write-PiLog 'On the other PC, double-click Install-Printer.bat. README.txt in the kit explains what it does and how to undo it.' -Show
+    Exit-Pi -Code Ok -Message 'The kit is ready.'
 } catch {
-    Exit-Pi -Code Error -Message ('Export-Kit failed: ' + $_.Exception.Message)
+    Write-PiLog ('Export-Kit failed: ' + $_.Exception.Message) -Level Error
+    Exit-Pi -Code Error -Message ('The kit could not be made. ' + $_.Exception.Message)
 }

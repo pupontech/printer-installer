@@ -73,9 +73,14 @@ function Invoke-PiOptionGet {
     if ($itype -eq 'None' -or [string](Get-PiProp $Opt 'Source' '') -eq 'Builtin' -or
         @('DriverlessScan', 'WindowsUpdate', 'BuiltIn', 'Ipp', 'SharedQueue') -contains $method) {
         $entry.Ok = $true; $entry.Reason = 'built into Windows; nothing to download'
+        Write-PiLog 'Nothing to download: this comes with Windows.' -Show
         return $entry
     }
-    if ($itype -eq 'StoreApp') { $entry.Reason = 'Store apps are not installed by this tool'; return $entry }
+    if ($itype -eq 'StoreApp') {
+        $entry.Reason = 'Store apps are not installed by this tool'
+        Write-PiLog 'This needs an app from the Microsoft Store, which this tool does not install.' -Level Warn -Show
+        return $entry
+    }
 
     $relDir = 'package\attempt-{0}\{1}' -f $Attempt, ($id -replace '[^A-Za-z0-9._-]', '_')
     $dir = Join-Path $script:RunRootFull $relDir
@@ -88,28 +93,36 @@ function Invoke-PiOptionGet {
     if ($PackagePath) {
         Copy-PiPackageIn -Source $PackagePath -Dir $dir
         $entry.Source = 'PackagePath'; $have = $true
-        Write-PiLog ("using the package you supplied for {0}" -f $id) -Show
+        Write-PiLog ('Using the file you supplied: ' + $PackagePath) -Show
     } else {
         $url = [string](Get-PiProp $pkg 'Url' '')
         if ($url -and [string](Get-PiProp $Opt 'Source' '') -ne 'Handoff') {
             if (Test-PiAllowedUrl -Url $url -Vendor $Vendor -Policy $Policy) {
-                Write-PiLog ("downloading {0}" -f $url) -Show
+                $vn = Get-PiVendorName $Vendor; if (-not $vn) { $vn = 'the manufacturer' }
+                Write-PiLog ('Downloading the driver from {0}...' -f $vn) -Show
+                Write-PiLog ('download address: ' + $url)
                 $d = Get-PiDownloadedFile -Url $url -Dir $dir -Vendor $Vendor -Policy $Policy -FileName ([string](Get-PiProp $pkg 'FileName' ''))
-                if ($d.Ok) { $entry.Source = 'Download'; $have = $true } else { Write-PiLog ("download failed: {0}" -f $d.Reason) -Level Warn -Show }
+                if ($d.Ok) { $entry.Source = 'Download'; $have = $true; Write-PiLog 'Driver downloaded.' -Level Ok -Show }
+                else {
+                    Write-PiLog ('download failed: ' + $d.Reason)
+                    Write-PiLog 'The download did not work (no internet, or a web filter is in the way).' -Level Warn -Show
+                }
             } else {
-                Write-PiLog ("the address {0} is not on the allowed list for {1}; not downloading it" -f $url, $Vendor) -Level Warn -Show
+                Write-PiLog ('the address {0} is not on the allowed list for {1}; not downloading it' -f $url, $Vendor)
+                Write-PiLog 'The download address is not one this tool trusts, so it was not used.' -Level Warn -Show
             }
         }
         if (-not $have) {
             $support = [string](Get-PiProp $pkg 'SupportUrl' '')
-            Write-PiLog 'This package has to be downloaded by hand (or a filter blocked the download).' -Show
-            if ($support) { Write-PiLog ('Vendor page : ' + $support) -Show }
-            Write-PiLog ('Put the file in this folder: ' + $dir) -Show
-            if ($support -match '^https://') { try { Start-Process -FilePath $support } catch { } }
+            Show-PiManualDownload -Vendor $Vendor -Model ([string](Get-PiProp (Get-PiProp $Plan 'Printer') 'Model' '')) -SupportUrl $support -Folder $dir
             $a = Read-PiAnswer -Question 'Put the downloaded file in the folder shown above, then press Enter (S to stop): '
             if ($a -ieq 'S') { $script:NeedsInput = $true; $entry.Reason = 'stopped at the manual download prompt'; return $entry }
             $entry.Source = 'Manual'
-            if ($null -eq (Get-PiNewestFile -Dir $dir)) { $entry.Reason = 'no file was found in ' + $dir; return $entry }
+            if ($null -eq (Get-PiNewestFile -Dir $dir)) {
+                $entry.Reason = 'no file was found in ' + $dir
+                Write-PiLog 'No file was found in that folder.' -Level Warn -Show
+                return $entry
+            }
         }
     }
 
@@ -120,18 +133,29 @@ function Invoke-PiOptionGet {
         if ($null -eq $cand) {
             $zip = Get-PiNewestFile -Dir $dir -Extensions @('.zip')
             if ($null -ne $zip) {
-                try { [void](Expand-PiZipSafe -Zip $zip.FullName -Dest (Join-Path $dir '_unzipped')) } catch { $entry.Reason = 'could not unpack the archive: ' + $_.Exception.Message; return $entry }
+                Write-PiLog 'Unpacking the download...' -Show
+                try { [void](Expand-PiZipSafe -Zip $zip.FullName -Dest (Join-Path $dir '_unzipped')) } catch { $entry.Reason = 'could not unpack the archive: ' + $_.Exception.Message; Write-PiLog 'The downloaded file could not be unpacked.' -Level Warn -Show; return $entry }
                 $cand = Get-PiNewestFile -Dir (Join-Path $dir '_unzipped') -Extensions @('.exe', '.msi')
             }
         }
         if ($leafFilter) { $named = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter $leafFilter -ErrorAction SilentlyContinue | Select-Object -First 1); if ($named.Count -gt 0) { $cand = $named[0] } }
-        if ($null -eq $cand) { $entry.Reason = 'no installer (.exe or .msi) in the package'; return $entry }
+        if ($null -eq $cand) {
+            $entry.Reason = 'no installer (.exe or .msi) in the package'
+            Write-PiLog 'There is no installer (.exe or .msi) in the downloaded file.' -Level Warn -Show
+            return $entry
+        }
         $sig = Test-PiVendorSignature -Path $cand.FullName -Vendor $Vendor -ExtraSigners $extra -Policy $Policy
         $entry.Signer = [string]$sig.Signer
-        if (-not $sig.Ok) { $entry.Reason = 'signature check failed: ' + $sig.Reason; Write-PiLog ('REFUSED ' + $cand.Name + ': ' + $entry.Reason) -Level Error -Show; return $entry }
+        if (-not $sig.Ok) {
+            $entry.Reason = 'signature check failed: ' + $sig.Reason
+            Write-PiLog ('REFUSED ' + $cand.Name + ': ' + $entry.Reason)
+            Write-PiLog ('The file "{0}" is not signed by the manufacturer, so it was not used.' -f $cand.Name) -Level Error -Show
+            return $entry
+        }
         $entry.File = Get-PiRel $cand.FullName
         $entry.Ok = $true; $entry.Reason = $sig.Reason
-        Write-PiLog ("{0}: {1}" -f $cand.Name, $sig.Reason) -Level Ok -Show
+        Write-PiLog ('{0}: {1}' -f $cand.Name, $sig.Reason)
+        Write-PiLog 'The installer is signed by the manufacturer. It can be used.' -Level Ok -Show
         return $entry
     }
 
@@ -142,52 +166,85 @@ function Invoke-PiOptionGet {
         $exe = Get-PiNewestFile -Dir $dir -Extensions @('.exe')
         $out = Join-Path $dir '_extracted'
         if ($null -ne $zip) {
-            try { [void](Expand-PiZipSafe -Zip $zip.FullName -Dest $out) } catch { $entry.Reason = 'could not unpack the archive: ' + $_.Exception.Message; return $entry }
+            Write-PiLog 'Unpacking the download...' -Show
+            try { [void](Expand-PiZipSafe -Zip $zip.FullName -Dest $out) } catch { $entry.Reason = 'could not unpack the archive: ' + $_.Exception.Message; Write-PiLog 'The downloaded file could not be unpacked.' -Level Warn -Show; return $entry }
         } elseif ($null -ne $exe) {
             $sig = Test-PiVendorSignature -Path $exe.FullName -Vendor $Vendor -ExtraSigners $extra -Policy $Policy
             $entry.Signer = [string]$sig.Signer
-            if (-not $sig.Ok) { $entry.Reason = 'signature check failed: ' + $sig.Reason; Write-PiLog ('REFUSED ' + $exe.Name + ': ' + $entry.Reason) -Level Error -Show; return $entry }
+            if (-not $sig.Ok) {
+                $entry.Reason = 'signature check failed: ' + $sig.Reason
+                Write-PiLog ('REFUSED ' + $exe.Name + ': ' + $entry.Reason)
+                Write-PiLog ('The file "{0}" is not signed by the manufacturer, so it was not used.' -f $exe.Name) -Level Error -Show
+                return $entry
+            }
+            Write-PiLog 'Unpacking the download...' -Show
             New-Item -ItemType Directory -Path $out -Force | Out-Null
             $sz = Get-PiSevenZip
             $extractArgs = [string](Get-PiProp $pkg 'ExtractArgs' '')
             if ($sz) {
-                Write-PiLog ('unpacking {0} with 7-Zip' -f $exe.Name) -Show
+                Write-PiLog ('unpacking {0} with 7-Zip' -f $exe.Name)
                 $p = Start-Process -FilePath $sz -ArgumentList ('x -y "-o{0}" "{1}"' -f $out, $exe.FullName) -Wait -PassThru -WindowStyle Hidden
-                if ($p.ExitCode -ne 0) { Write-PiLog ('7-Zip exit code ' + $p.ExitCode) -Level Warn -Show }
+                if ($p.ExitCode -ne 0) { Write-PiLog ('7-Zip exit code ' + $p.ExitCode) -Level Warn }
             }
             if (@(Get-ChildItem -LiteralPath $out -Recurse -File -Filter '*.inf' -ErrorAction SilentlyContinue).Count -eq 0 -and $extractArgs) {
-                Write-PiLog ('unpacking {0} with its own extract-only switches (signature verified)' -f $exe.Name) -Show
+                Write-PiLog ('unpacking {0} with its own extract-only switches (signature verified)' -f $exe.Name)
                 $p = Start-Process -FilePath $exe.FullName -ArgumentList ($extractArgs.Replace('{Dir}', $out)) -Wait -PassThru -WindowStyle Hidden
-                if ($p.ExitCode -ne 0) { Write-PiLog ('extract exit code ' + $p.ExitCode) -Level Warn -Show }
+                if ($p.ExitCode -ne 0) { Write-PiLog ('extract exit code ' + $p.ExitCode) -Level Warn }
             }
-        } else { $entry.Reason = 'no .zip, .exe or .inf in the package'; return $entry }
+        } else {
+            $entry.Reason = 'no .zip, .exe or .inf in the package'
+            Write-PiLog 'The downloaded file does not contain a driver.' -Level Warn -Show
+            return $entry
+        }
         $infRoot = $out
     }
     if (@(Get-ChildItem -LiteralPath $infRoot -Recurse -File -Filter '*.inf' -ErrorAction SilentlyContinue).Count -eq 0) {
-        $entry.Reason = 'no driver (.inf) files could be unpacked from the package'; return $entry
+        $entry.Reason = 'no driver (.inf) files could be unpacked from the package'
+        Write-PiLog 'No driver files could be found in the downloaded file.' -Level Warn -Show
+        return $entry
     }
     $track = [string](Get-PiProp $Opt 'Track' 'Print')
     $driverName = [string](Get-PiProp $pkg 'DriverName' ''); $hint = [string](Get-PiProp $pkg 'InfHint' '')
     $infs = @()
     if ($track -eq 'Print' -or $track -eq 'Both') {
         $c = @(Find-PiPackageInfs -Root $infRoot -Class Printer -DriverName $driverName -InfHint $hint -Arch $arch)
-        if ($c.Count -eq 0) { $entry.Reason = ("no printer INF for '{0}' ({1}) in the package" -f $driverName, $arch); return $entry }
+        if ($c.Count -eq 0) {
+            $entry.Reason = ("no printer INF for '{0}' ({1}) in the package" -f $driverName, $arch)
+            Write-PiLog 'The downloaded file has no printer driver for this model and this version of Windows.' -Level Warn -Show
+            return $entry
+        }
         $best = $c[0]
         $sig = Test-PiCatalogSignature -InfPath $best.Path -Catalogs $best.Catalogs -Vendor $Vendor -ExtraSigners $extra -Root $infRoot -Policy $Policy
         $infs += [ordered]@{ Path = (Get-PiRel $best.Path); Class = 'Printer'; Model = $best.Model; Arch = @($best.Archs); SignatureOk = [bool]$sig.Ok; Signer = [string]$sig.Signer; Reason = [string]$sig.Reason }
-        if (-not $sig.Ok) { $entry.Infs = @($infs); $entry.Signer = [string]$sig.Signer; $entry.Reason = 'signature check failed: ' + $sig.Reason; Write-PiLog ('REFUSED ' + (Split-Path -Leaf $best.Path) + ': ' + $entry.Reason) -Level Error -Show; return $entry }
+        if (-not $sig.Ok) {
+            $entry.Infs = @($infs); $entry.Signer = [string]$sig.Signer; $entry.Reason = 'signature check failed: ' + $sig.Reason
+            Write-PiLog ('REFUSED ' + (Split-Path -Leaf $best.Path) + ': ' + $entry.Reason)
+            Write-PiLog 'The printer driver is not properly signed by the manufacturer, so it was not used.' -Level Error -Show
+            return $entry
+        }
         $entry.PrintInf = Get-PiRel $best.Path; $entry.DriverName = [string]$best.Model; $entry.Signer = [string]$sig.Signer
-        Write-PiLog ("printer driver {0}: {1}" -f (Split-Path -Leaf $best.Path), $sig.Reason) -Level Ok -Show
+        Write-PiLog ('printer driver {0}: {1}' -f (Split-Path -Leaf $best.Path), $sig.Reason)
+        Write-PiLog 'Found the printer driver. Its signature is good.' -Level Ok -Show
     }
     if ($track -eq 'Scan' -or $track -eq 'Both') {
         $c = @(Find-PiPackageInfs -Root $infRoot -Class Image -DriverName $driverName -InfHint $hint -Arch $arch)
-        if ($c.Count -eq 0) { $entry.Infs = @($infs); $entry.Reason = ("no scanner INF for '{0}' in the package" -f $driverName); return $entry }
+        if ($c.Count -eq 0) {
+            $entry.Infs = @($infs); $entry.Reason = ("no scanner INF for '{0}' in the package" -f $driverName)
+            Write-PiLog 'The downloaded file has no scanner driver for this model.' -Level Warn -Show
+            return $entry
+        }
         $best = $c[0]
         $sig = Test-PiCatalogSignature -InfPath $best.Path -Catalogs $best.Catalogs -Vendor $Vendor -ExtraSigners $extra -Root $infRoot -Policy $Policy
         $infs += [ordered]@{ Path = (Get-PiRel $best.Path); Class = 'Image'; Model = $best.Model; Arch = @($best.Archs); SignatureOk = [bool]$sig.Ok; Signer = [string]$sig.Signer; Reason = [string]$sig.Reason }
-        if (-not $sig.Ok) { $entry.Infs = @($infs); $entry.Reason = 'signature check failed: ' + $sig.Reason; Write-PiLog ('REFUSED ' + (Split-Path -Leaf $best.Path) + ': ' + $entry.Reason) -Level Error -Show; return $entry }
+        if (-not $sig.Ok) {
+            $entry.Infs = @($infs); $entry.Reason = 'signature check failed: ' + $sig.Reason
+            Write-PiLog ('REFUSED ' + (Split-Path -Leaf $best.Path) + ': ' + $entry.Reason)
+            Write-PiLog 'The scanner driver is not properly signed by the manufacturer, so it was not used.' -Level Error -Show
+            return $entry
+        }
         $entry.ScanInf = Get-PiRel $best.Path
-        Write-PiLog ("scanner driver {0}: {1}" -f (Split-Path -Leaf $best.Path), $sig.Reason) -Level Ok -Show
+        Write-PiLog ('scanner driver {0}: {1}' -f (Split-Path -Leaf $best.Path), $sig.Reason)
+        Write-PiLog 'Found the scanner driver. Its signature is good.' -Level Ok -Show
     }
     $entry.Infs = @($infs)
     $entry.Ok = $true; $entry.Reason = 'driver files found and signed'
@@ -199,11 +256,11 @@ try {
     $script:NeedsInput = $false
     $plan = Read-PiJson -Path (Join-Path $script:RunRootFull 'plan.json')
     $pc = Read-PiJson -Path (Join-Path $script:RunRootFull 'pc.json')
-    if ($null -eq $plan) { Exit-Pi -Code BadInput -Message 'plan.json is missing or not valid' }
+    if ($null -eq $plan) { Exit-Pi -Code BadInput -Message 'There is no install plan yet. Run the steps again from the start.' }
     $policy = Get-PiPolicy
     $att = Get-PiPlanAttempt $plan $Attempt
-    if ($null -eq $att) { Exit-Pi -Code BadInput -Message ("plan.json has no attempt {0}" -f $Attempt) }
-    if ($PackagePath -and -not (Test-Path -LiteralPath $PackagePath)) { Exit-Pi -Code BadInput -Message ("-PackagePath not found: {0}" -f $PackagePath) }
+    if ($null -eq $att) { Exit-Pi -Code BadInput -Message 'The install plan does not have this try.' }
+    if ($PackagePath -and -not (Test-Path -LiteralPath $PackagePath)) { Exit-Pi -Code BadInput -Message ('The file or folder you gave was not found: {0}' -f $PackagePath) }
     $vendor = [string](Get-PiProp (Get-PiProp $plan 'Printer') 'Vendor' '')
 
     $ids = @()
@@ -219,9 +276,13 @@ try {
     }
     Write-PiJson -Path (Join-Path $script:RunRootFull ('get-attempt-{0}.json' -f $Attempt)) -Object ([pscustomobject]@{
             SchemaVersion = 1; Attempt = $Attempt; Ok = $allOk; Reason = $firstFail; Options = @($entries) })
-    if ($script:NeedsInput) { Exit-Pi -Code NeedsInput -Message 'Stopped at the download prompt.' }
-    if (-not $allOk) { Exit-Pi -Code Error -Message ('This attempt cannot continue: ' + $firstFail) }
-    Exit-Pi -Code Ok -Message 'Package(s) ready.'
+    if ($script:NeedsInput) { Exit-Pi -Code NeedsInput -Message 'Stopped. The driver was not downloaded.' }
+    if (-not $allOk) {
+        Write-PiLog ('get failed: ' + $firstFail)
+        Exit-Pi -Code Error -Message 'The driver could not be used, so this way of installing cannot go on.'
+    }
+    Exit-Pi -Code Ok -Message 'The driver is ready.'
 } catch {
-    Exit-Pi -Code Error -Message ('5-Get failed: ' + $_.Exception.Message)
+    Write-PiLog ('5-Get failed: ' + $_.Exception.Message) -Level Error
+    Exit-Pi -Code Error -Message 'Something unexpected went wrong while getting the driver. The details are in the log file in the run folder.'
 }

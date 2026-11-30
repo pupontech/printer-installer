@@ -27,28 +27,32 @@ function DcIndexOf {
     return -1
 }
 
-function DcDescribe {
-    # Plain-English description of what an option is.
-    param($Opt)
-    $m = [string](DcProp $Opt 'Method' '')
-    $d = ''
-    switch ($m) {
-        'SharedQueue'      { $d = 'connect to the queue the print server already shares (' + [string](DcProp (DcProp $Opt 'Package') 'SupportUrl' '') + ')' }
-        'VendorDriverOnly' { $d = "the manufacturer's driver for this model (driver only, no extra software)" }
-        'VendorUniversal'  { $d = "the manufacturer's universal driver" }
-        'Ipp'              { $d = "driverless IPP printing with Windows' built-in class driver" }
-        'WindowsUpdate'    { $d = "a driver from Windows Update" }
-        'BuiltIn'          { $n = [string](DcProp (DcProp $Opt 'Package') 'DriverName' ''); if (-not $n) { $n = 'class driver' }; $d = "Windows' built-in " + $n }
-        'VendorScanDriver' { $d = "the manufacturer's scan driver" }
-        'DriverlessScan'   { $d = "Windows' built-in driverless network scanning" }
-        'VendorSuite'      { $d = "the manufacturer's full software suite (covers print and scan)" }
-        'StoreApp'         { $d = "the manufacturer's Store app" }
-        default            { $d = [string]$m }
+function DcVendorName {
+    param([string]$Vendor)
+    switch -Regex ($Vendor) {
+        '^(?i)hp$' { return 'HP' }
+        '^(?i)(brother|canon|epson|kyocera)$' { return ($Vendor.Substring(0, 1).ToUpperInvariant() + $Vendor.Substring(1).ToLowerInvariant()) }
+        '^(?i)(other)?$' { return '' }
     }
-    $src = [string](DcProp $Opt 'Source' '')
-    if ($src -eq 'Handoff') { $d += ' - the technician downloads it by hand from the support page' }
-    elseif ($src -eq 'Live') { $d += ' (found live on the manufacturer site)' }
-    return $d
+    return ($Vendor.Substring(0, 1).ToUpperInvariant() + $Vendor.Substring(1))
+}
+
+function DcDescribe {
+    # Plain-English description of what an option is (same words as Get-PiMethodText in the Common module).
+    param($Opt)
+    switch ([string](DcProp $Opt 'Method' '')) {
+        'SharedQueue'      { return 'connecting to the printer shared from the print server' }
+        'VendorDriverOnly' { return "the manufacturer's driver for this model" }
+        'VendorUniversal'  { return "the manufacturer's universal driver" }
+        'Ipp'              { return "Windows' built-in driverless printing (IPP)" }
+        'WindowsUpdate'    { return 'a driver from Windows Update' }
+        'BuiltIn'          { return 'a driver that comes with Windows' }
+        'VendorScanDriver' { return "the manufacturer's scan driver" }
+        'DriverlessScan'   { return "Windows' built-in driverless scanning" }
+        'VendorSuite'      { return "the manufacturer's full software package" }
+        'StoreApp'         { return "the manufacturer's app from the Microsoft Store" }
+    }
+    return 'the selected method'
 }
 
 function Get-PiInstallPlan {
@@ -100,13 +104,13 @@ function Get-PiInstallPlan {
         $pkg = DcProp $o 'Package'
         $archs = @(DcArr (DcProp $pkg 'Architectures') | ForEach-Object { [string]$_ })
         if ((Test-Rule 'NeverWsdPort') -and $port -eq 'Wsd') {
-            Set-Excluded $r 'NeverWsdPort' 'This option prints through a WSD port. WSD ports are never used here (jobs stall and programs freeze on them).'
+            Set-Excluded $r 'NeverWsdPort' 'WSD ports are never used here, because print jobs stall and programs freeze on them.'
         } elseif ((Test-Rule 'ProtectedPrintModeIppOnly') -and $wppOn -and $method -ne 'Ipp' -and $method -ne 'DriverlessScan') {
-            Set-Excluded $r 'ProtectedPrintModeIppOnly' 'Windows protected print mode is on, which only allows IPP printing and driverless scanning.'
+            Set-Excluded $r 'ProtectedPrintModeIppOnly' 'Windows protected print mode is on, and it only allows driverless printing (IPP) and driverless scanning.'
         } elseif ((Test-Rule 'UsbPlugAndPlay') -and $isUsb -and ($port -eq 'Ipp' -or $port -eq 'TcpIp' -or $port -eq 'Shared')) {
-            Set-Excluded $r 'UsbPlugAndPlay' 'The printer is connected by USB, so network and shared-queue ports do not apply. The driver is staged first and the printer is picked up when it is plugged in.'
+            Set-Excluded $r 'UsbPlugAndPlay' 'The printer is on USB, so network and shared-printer connections do not apply.'
         } elseif ((Test-Rule 'Arm64IppUnlessVendorArm64') -and $arch -eq 'ARM64' -and ($vendorMethods -contains $method) -and $archs.Count -gt 0 -and ($archs -notcontains 'ARM64')) {
-            Set-Excluded $r 'Arm64IppUnlessVendorArm64' ('This PC is ARM64 and the manufacturer package is for ' + ($archs -join '/') + ' only.')
+            Set-Excluded $r 'Arm64IppUnlessVendorArm64' ("This PC is ARM64 and the manufacturer's package is only for " + ($archs -join '/') + '.')
         }
     }
 
@@ -121,7 +125,7 @@ function Get-PiInstallPlan {
                 if ($r.Verdict -ne '' -or -not [bool](DcProp $r.Opt 'Available' $true)) { continue }
                 $m = [string](DcProp $r.Opt 'Method' '')
                 if ($m -ne 'SharedQueue' -and ($r.Track -eq 'Print' -or $r.Track -eq 'Both')) {
-                    Set-Excluded $r 'SharedQueueWins' 'A print server already shares this printer, so the shared queue is the only print method tried.'
+                    Set-Excluded $r 'SharedQueueWins' 'A print server already shares this printer, so only the shared connection is tried.'
                 }
             }
         }
@@ -134,7 +138,7 @@ function Get-PiInstallPlan {
             $r.Verdict = 'NotAvailable'
             $n = [string](DcProp $r.Opt 'Notes' '')
             if (-not $n) { $n = 'not usable here' }
-            $r.Reason = 'Not available: ' + $n
+            $r.Reason = 'Cannot be used here: ' + $n
         }
     }
 
@@ -155,7 +159,7 @@ function Get-PiInstallPlan {
     foreach ($r in $live) {
         if ($r.Verdict -ne '') { continue }
         if ([string](DcProp $r.Opt 'Method' '') -eq 'VendorSuite' -and (Test-Rule 'SuiteOnlyWhenNeeded') -and -not $suiteAllowed) {
-            Set-Excluded $r 'SuiteOnlyWhenNeeded' 'The full software suite is only used when scanning (or printing) cannot be done any lighter way.'
+            Set-Excluded $r 'SuiteOnlyWhenNeeded' 'The full software package is only used when printing or scanning cannot be done any lighter way.'
         }
     }
 
@@ -246,18 +250,19 @@ function Get-PiInstallPlan {
         $inP = ($P -contains $r.Id); $inS = ($S -contains $r.Id)
         if (($inP -and $r.Id -eq $printChosen) -or ($inS -and $r.Id -eq $scanChosen)) {
             $r.Verdict = 'Chosen'
-            $r.Reason = 'Best available way to ' + $(if ($r.Track -eq 'Scan') { 'scan' } elseif ($r.Track -eq 'Both') { 'print and scan' } else { 'print' }) + ': ' + $desc + '.'
+            $r.Reason = 'Best way to ' + $(if ($r.Track -eq 'Scan') { 'scan' } elseif ($r.Track -eq 'Both') { 'print and scan' } else { 'print' }) + ': ' + $desc + '.'
+            if ([string](DcProp $r.Opt 'Source' '') -eq 'Handoff') { $r.Reason += " You download it from the manufacturer's website." }
         } elseif ($inP -or $inS) {
             $r.Verdict = 'Fallback'
-            if ($tried.ContainsKey($r.Id)) { $r.Reason = 'Runner-up: ' + $desc + '. Tried if the better choices fail.' }
-            else { $r.Reason = 'Runner-up: ' + $desc + '. Beyond the limit of ' + $maxAttempts + ' attempts, so not tried automatically.' }
+            if ($tried.ContainsKey($r.Id)) { $r.Reason = 'Backup: ' + $desc + '. Used if the better choices fail.' }
+            else { $r.Reason = 'Backup: ' + $desc + '. Not tried automatically (the limit is ' + $maxAttempts + ' tries).' }
         } else {
             $r.Verdict = 'Excluded'
             $r.Reason = 'Not needed.'
         }
     }
     if ($Prefer -and @($recs | Where-Object { [string](DcProp $_.Opt 'Method' '') -eq $Prefer -and $_.Verdict -eq 'Chosen' }).Count -gt 0) {
-        foreach ($r in $recs) { if ($r.Verdict -eq 'Chosen' -and [string](DcProp $r.Opt 'Method' '') -eq $Prefer) { $r.Reason += ' (preferred by the technician)' } }
+        foreach ($r in $recs) { if ($r.Verdict -eq 'Chosen' -and [string](DcProp $r.Opt 'Method' '') -eq $Prefer) { $r.Reason += ' (you asked for this one)' } }
     }
 
     $reasons = @()
@@ -273,13 +278,13 @@ function Get-PiInstallPlan {
     # ---- user input ----------------------------------------------------------------------------------------
     $need = @()
     if ($isUsb -and -not [string](DcProp $Device 'UsbInstanceId' '')) {
-        $need += [pscustomobject]@{ Kind = 'PlugInUsb'; Text = 'The printer is not detected on USB yet. Plug in its USB cable and turn it on when the install asks.'; OptionId = '' }
+        $need += [pscustomobject]@{ Kind = 'PlugInUsb'; Text = 'The printer is not on USB yet. You will be asked to plug it in and turn it on.'; OptionId = '' }
     }
     foreach ($q in @(DcArr (DcProp $Pc 'ExistingQueues'))) {
         $qh = [string](DcProp $q 'HostAddress' '')
         $qn = [string](DcProp $q 'Name' '')
         if (($address -and $qh -eq $address) -or ($model -and $qn -like ('*' + $model + '*'))) {
-            $need += [pscustomobject]@{ Kind = 'ExistingQueue'; Text = ('A printer for this device is already installed here ("' + $qn + '"). You will be asked whether to keep it and add the new one (default) or replace it.'); OptionId = '' }
+            $need += [pscustomobject]@{ Kind = 'ExistingQueue'; Text = ('A printer called "' + $qn + '" is already installed. You will be asked whether to keep it and add the new one, or replace it.'); OptionId = '' }
             break
         }
     }
@@ -288,12 +293,18 @@ function Get-PiInstallPlan {
     foreach ($cid in $chosenIds) {
         $r = @($recs | Where-Object { $_.Id -eq $cid })[0]
         if ([string](DcProp $r.Opt 'Source' '') -eq 'Handoff') {
-            $sup = [string](DcProp (DcProp $r.Opt 'Package') 'SupportUrl' '')
-            $need += [pscustomobject]@{ Kind = 'ManualDownload'; Text = ('No automatic download is available for "' + $cid + '". Download the file from the support page' + $(if ($sup) { ' (' + $sup + ')' } else { '' }) + ' and put it in the folder the install shows.'); OptionId = $cid }
+            $vn = DcVendorName ([string](DcProp $r.Opt 'Vendor' ''))
+            $what = 'driver'
+            if ($r.Track -eq 'Scan') { $what = 'scan driver' } elseif ($r.Track -eq 'Both') { $what = 'software' }
+            $who = "the manufacturer's"
+            if ($vn) { $who = $vn + "'s" }
+            $forModel = ''
+            if ($model) { $forModel = ' for the ' + $model }
+            $need += [pscustomobject]@{ Kind = 'ManualDownload'; Text = ('You will download ' + $who + ' ' + $what + $forModel + ' from their website and put it in a folder the install shows you.'); OptionId = $cid }
         }
         $pk = DcProp $r.Opt 'Package'
         if ($null -ne $pk -and $null -ne (DcProp $pk 'Silent') -and [bool](DcProp $pk 'Silent') -eq $false) {
-            $need += [pscustomobject]@{ Kind = 'InteractiveInstaller'; Text = ('The installer for "' + $cid + '" has no silent mode, so its own window will open and someone must click through it.'); OptionId = $cid }
+            $need += [pscustomobject]@{ Kind = 'InteractiveInstaller'; Text = ('The installer for ' + (DcDescribe $r.Opt) + ' opens its own window. You will need to click through it.'); OptionId = $cid }
         }
     }
 

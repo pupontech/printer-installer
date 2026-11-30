@@ -119,14 +119,17 @@ function Resolve-PiQueueDecision {
     $decision = ''
     if ($null -ne $stored) { $decision = [string](Get-PiProp $stored 'Decision' '') }
     if (-not $decision) {
-        Write-PiLog 'This printer already has a queue on this PC:' -Show
-        foreach ($q in $existing) { Write-PiLog ("  {0}   (driver {1}, port {2})" -f (Get-PiProp $q 'Name' ''), (Get-PiProp $q 'DriverName' ''), (Get-PiProp $q 'PortName' '')) -Show }
+        Write-PiLog 'This printer is already installed on this PC as:' -Show
+        foreach ($q in $existing) {
+            Write-PiLog ('existing queue {0} (driver {1}, port {2})' -f (Get-PiProp $q 'Name' ''), (Get-PiProp $q 'DriverName' ''), (Get-PiProp $q 'PortName' ''))
+            Write-PiLog ('  ' + (Get-PiProp $q 'Name' '')) -Show
+        }
         $a = Read-PiAnswerVia 'A printer for this device is already installed. Keep it and add the new one, or replace it? [K/r/s] '
         if ($a -ieq 'S') { return [pscustomobject]@{ Status = 'NeedsInput'; QueueName = $base; Decision = 'None' } }
         $decision = 'Keep'
         if ($a -ieq 'R') {
             $c = Read-PiAnswerVia 'Type REPLACE to remove the existing printer and install the new one: '
-            if ($c -ceq 'REPLACE') { $decision = 'Replace' } else { Write-PiLog 'REPLACE was not typed; keeping both.' -Show }
+            if ($c -ceq 'REPLACE') { $decision = 'Replace' } else { Write-PiLog 'You did not type REPLACE, so the existing printer stays and the new one is added next to it.' -Show }
         }
         Write-PiJson -Path $file -Object ([pscustomobject]@{ SchemaVersion = 1; Decision = $decision; Queues = @($existing | ForEach-Object { [string]$_.Name }) })
     }
@@ -138,7 +141,7 @@ function Resolve-PiQueueDecision {
             Add-PiCreated -RunRoot $RunRoot -Attempt $Attempt -Kind Setting -Name ('Replaced queue ' + $name) `
                 -Detail @{ Action = 'ReplacedQueue'; Before = @{ Name = $name; DriverName = [string](Get-PiProp $q 'DriverName' ''); PortName = [string](Get-PiProp $q 'PortName' '') } } `
                 -Undo ('recreate queue "' + $name + '"')
-            Write-PiLog ("removed the old queue '{0}' (asked for by name)" -f $name) -Level Ok -Show
+            Write-PiLog ('Removed the old printer "{0}", as you asked.' -f $name) -Level Ok -Show
             $taken = @($taken | Where-Object { $_ -ine $name })
         }
         return [pscustomobject]@{ Status = 'Ok'; QueueName = (Get-PiFreeQueueName $base $taken); Decision = 'Replace' }
@@ -245,7 +248,7 @@ function New-PiInstallSteps {
                 $steps += [pscustomobject][ordered]@{ Kind = 'AddPrinter'; Name = $queue; DriverName = $driverName; PortName = $portName }
             } elseif ($isSuite) {
                 $queue = ''
-                $notes += 'The vendor suite creates its own queue; the tool finds it by the printer address afterwards.'
+                $notes += "The manufacturer's software sets up the printer itself. This tool then finds it by its address."
             } else {
                 throw "option '$printId' names no driver"
             }
@@ -563,6 +566,64 @@ function Invoke-PiUndoOne {
     }
 }
 
+function Get-PiCreatedText {
+    # One created.json item in words, for the console: 'the printer "Brother QL-700"'. Technical names (oemNN.inf,
+    # port names) stay in the log.
+    param($Item)
+    $name = [string](Get-PiProp $Item 'Name' '')
+    switch ([string](Get-PiProp $Item 'Kind' '')) {
+        'Queue' { return ('the printer "{0}"' -f $name) }
+        'PrinterDriver' { return ('the printer driver "{0}"' -f $name) }
+        'Port' { return 'the printer port' }
+        'DriverStore' { return 'the driver package' }
+        'Connection' { return 'the shared printer connection' }
+        'Software' { return ('the printer software "{0}"' -f $name) }
+        'ScanDevice' { return 'the scanner' }
+        'UserTask' { return 'the scheduled task for the default printer' }
+        'Setting' { return 'a setting that was changed' }
+    }
+    return 'an item'
+}
+
+function Get-PiUndoSentence {
+    # What Invoke-PiUndoOne did, in a sentence for the technician.
+    param($Item, [string]$Message)
+    $what = Get-PiCreatedText $Item
+    if ($Message -like 'already gone*' -or $Message -like 'task already gone*') { return ('{0} was already gone.' -f ($what.Substring(0, 1).ToUpperInvariant() + $what.Substring(1))) }
+    switch ([string](Get-PiProp $Item 'Kind' '')) {
+        'Setting' {
+            $d = Get-PiProp $Item 'Detail'
+            if ([string](Get-PiProp $d 'Action' '') -eq 'ReplacedQueue') { return ('Put back the old printer "{0}".' -f (Get-PiProp (Get-PiProp $d 'Before') 'Name' '')) }
+            return "Put the printer's paper and two-sided settings back as they were."
+        }
+        'Software' { return ('Uninstalled {0}.' -f $what) }
+        'ScanDevice' { return 'Nothing to remove for the scanner: Windows removes it with its driver.' }
+    }
+    return ('Removed {0}.' -f $what)
+}
+
+function Show-PiManualDownload {
+    # The technician has to download the driver by hand. Prints the two lines the window turns into buttons
+    # (exact prefixes, own line each - CONTRACTS.md "Console text") and opens the page in the signed-in user's
+    # normal browser. The script runs elevated, so the page is handed to explorer.exe (the command layer's
+    # OpenUrl), never started directly.
+    param([string]$Vendor = '', [string]$Model = '', [string]$SupportUrl = '', [Parameter(Mandatory = $true)][string]$Folder)
+    $vn = Get-PiVendorName $Vendor
+    $who = 'The driver'; if ($vn) { $who = $vn + "'s driver" }
+    Write-PiLog ('{0} has to be downloaded by hand (there is no direct download, or a web filter blocked it).' -f $who) -Show
+    $hasPage = ($SupportUrl -match '^https://[^\s"]+$')
+    if ($hasPage) { Write-Host ('  Download page: ' + $SupportUrl) }
+    Write-Host ('  Save the file in: ' + $Folder)
+    if ($hasPage) {
+        $opened = $false
+        try { $opened = [bool](Invoke-PiOs 'OpenUrl' @{ Url = $SupportUrl }) } catch { $opened = $false }
+        if ($opened) { Write-PiLog 'The page was opened in your browser.' -Show } else { Write-PiLog 'Open the page from the link above.' -Show }
+    }
+    $for = 'this printer'; if ($Model) { $for = 'the ' + $Model }
+    if ($hasPage) { Write-PiLog ('Download the driver for {0} from the page, save it in that folder, then come back here.' -f $for) -Show }
+    else { Write-PiLog ('Download the driver for {0} from the manufacturer''s website, save it in that folder, then come back here.' -f $for) -Show }
+}
+
 function Invoke-PiUndo {
     # Removes items from created.json in reverse order (driver-store packages last, once no queue or driver
     # of this run is left that could still use them). Attempt -1 = every attempt. Marks "Removed": true.
@@ -572,7 +633,7 @@ function Invoke-PiUndo {
     $path = Join-Path $RunRoot 'created.json'
     $doc = Read-PiJson -Path $path
     $removed = 0; $failed = 0; $kept = 0; $total = 0
-    if ($null -eq $doc) { Write-PiLog 'nothing was recorded; nothing to undo' -Show; return [pscustomobject]@{ Total = 0; Removed = 0; Kept = 0; Failed = 0 } }
+    if ($null -eq $doc) { Write-PiLog 'Nothing was installed, so there is nothing to remove.' -Show; return [pscustomobject]@{ Total = 0; Removed = 0; Kept = 0; Failed = 0 } }
     $items = @(ConvertTo-PiArray (Get-PiProp $doc 'Items'))
     $order = @()
     for ($i = $items.Count - 1; $i -ge 0; $i--) { if ([string]$items[$i].Kind -ne 'DriverStore') { $order += $i } }
@@ -584,18 +645,20 @@ function Invoke-PiUndo {
         $total++
         try {
             $msg = [string](Invoke-PiUndoOne -Item $it -RunRoot $RunRoot)
+            Write-PiLog ("undo {0} '{1}': {2}" -f $it.Kind, $it.Name, $msg)
             if ($msg -like 'kept*') {
                 $kept++
-                Write-PiLog ("undo {0} '{1}': {2}" -f $it.Kind, $it.Name, $msg) -Level Warn -Show
+                Write-PiLog ('Kept {0}, because a printer on this PC still uses it.' -f (Get-PiCreatedText $it)) -Level Warn -Show
                 continue
             }
-            Write-PiLog ("undo {0} '{1}': {2}" -f $it.Kind, $it.Name, $msg) -Level Ok -Show
+            Write-PiLog (Get-PiUndoSentence -Item $it -Message $msg) -Level Ok -Show
             Add-Member -InputObject $it -NotePropertyName Removed -NotePropertyValue $true -Force
             $removed++
             Write-PiJson -Path $path -Object ([pscustomobject]@{ SchemaVersion = 1; Items = $items })
         } catch {
             $failed++
-            Write-PiLog ("undo {0} '{1}' FAILED: {2}" -f $it.Kind, $it.Name, $_.Exception.Message) -Level Error -Show
+            Write-PiLog ("undo {0} '{1}' FAILED: {2}" -f $it.Kind, $it.Name, $_.Exception.Message) -Level Error
+            Write-PiLog ('Could not remove {0}. Remove it by hand (Settings, Printers and scanners, or Programs and Features).' -f (Get-PiCreatedText $it)) -Level Error -Show
         }
     }
     return [pscustomobject]@{ Total = $total; Removed = $removed; Kept = $kept; Failed = $failed }
@@ -710,7 +773,7 @@ function New-PiRecipe {
     # pushability
     $pushable = $true; $notes = @()
     if (@($steps | Where-Object { [string](Get-PiProp $_ 'Kind' '') -eq 'WaitUsbDevice' }).Count -gt 0) { $pushable = $false; $notes += 'A USB printer is plugged into one PC; install it on each PC with the portable kit.' }
-    if (@($steps | Where-Object { [string](Get-PiProp $_ 'Kind' '') -eq 'RunInstaller' -and [bool](Get-PiProp $_ 'Interactive' $false) }).Count -gt 0) { $pushable = $false; $notes += 'The vendor installer opens its own window, so it cannot run over a remote session; use the portable kit.' }
+    if (@($steps | Where-Object { [string](Get-PiProp $_ 'Kind' '') -eq 'RunInstaller' -and [bool](Get-PiProp $_ 'Interactive' $false) }).Count -gt 0) { $pushable = $false; $notes += "The manufacturer's installer opens its own window and cannot run from another PC. Use the portable kit instead." }
 
     $req = Get-PiProp $stepsDoc 'Requirements'
     $pp = Get-PiProp $Plan 'Printer'
@@ -736,18 +799,18 @@ function Test-PiRecipeFits {
     if (-not $Architecture) { $Architecture = Get-PiArchitectureName }
     if ($null -eq $ProtectedPrintMode) { $ProtectedPrintMode = Get-PiProtectedPrintMode }
     $archs = @(ConvertTo-PiArray (Get-PiProp $req 'Architecture'))
-    if ($archs.Count -gt 0 -and $archs -notcontains $Architecture) { $problems += ('this PC is {0}; the recipe is for {1}' -f $Architecture, ($archs -join '/')) }
-    if ([bool]$ProtectedPrintMode -and -not [bool](Get-PiProp $req 'IppOnly' $false)) { $problems += 'Windows protected print mode is on here; only an IPP install can be used' }
+    if ($archs.Count -gt 0 -and $archs -notcontains $Architecture) { $problems += ('This PC is {0}, but this install is made for {1}.' -f $Architecture, ($archs -join '/')) }
+    if ([bool]$ProtectedPrintMode -and -not [bool](Get-PiProp $req 'IppOnly' $false)) { $problems += 'Windows "protected print mode" is on here, so only driverless (IPP) printing can be used.' }
     foreach ($f in @(ConvertTo-PiArray (Get-PiProp $Recipe 'PackageFiles'))) {
         $p = Join-Path $RecipeDir ([string]$f.Path)
-        if (-not (Test-Path -LiteralPath $p)) { $problems += ('package file missing: ' + $f.Path); continue }
-        if ((Get-PiFileSha256 $p) -ne ([string]$f.Sha256).ToLowerInvariant()) { $problems += ('package file changed since it was recorded: ' + $f.Path) }
+        if (-not (Test-Path -LiteralPath $p)) { $problems += ('A driver file is missing: ' + $f.Path); continue }
+        if ((Get-PiFileSha256 $p) -ne ([string]$f.Sha256).ToLowerInvariant()) { $problems += ('A driver file has changed since it was recorded: ' + $f.Path) }
     }
     $reach = [string](Get-PiProp $req 'NeedsReachable' '')
     if ($reach -and -not $SkipReachable) {
         $ok = $false
         foreach ($port in @(9100, 631, 515, 80, 443, 445)) { if (Test-PiTcpPort -HostName $reach -Port $port -TimeoutMs 1200) { $ok = $true; break } }
-        if (-not $ok) { $problems += ('{0} does not answer from this PC' -f $reach) }
+        if (-not $ok) { $problems += ('The printer at {0} does not answer from this PC.' -f $reach) }
     }
     return [pscustomobject]@{ Fits = ($problems.Count -eq 0); Problems = @($problems) }
 }
@@ -781,6 +844,7 @@ function Get-PiSevenZip {
     if ($c) { return [string]$c.Source }
     return ''
 }
+Export-ModuleMember -Function Get-PiCreatedText, Get-PiUndoSentence, Show-PiManualDownload
 Export-ModuleMember -Function Expand-PiZipSafe, Get-PiSevenZip, Get-PiPlanOption, Get-PiPlanAttempt, Get-PiGetOptionEntry, Get-PiArchitectureName,
     Get-PiProtectedPrintMode, Get-PiFreeQueueName, Find-PiExistingQueues, Resolve-PiQueueDecision, Read-PiAnswerVia,
     Get-PiPortChoice, New-PiInstallSteps, Get-PiQueueFromSteps, Resolve-PiAttemptQueue, Read-PiInfText, Read-PiInfInfo,

@@ -197,17 +197,17 @@ function Test-PiRecipeFolder {
     $r = [pscustomobject]@{ Ok = $false; Recipe = $null; Pushable = $false; PushNotes = ''; Problems = @() }
     $problems = @()
     $recipe = Read-PiJson -Path (Join-Path $RecipeDir 'recipe.json')
-    if ($null -eq $recipe) { $r.Problems = @('recipe.json is missing or not valid'); return $r }
+    if ($null -eq $recipe) { $r.Problems = @('The install description is missing or not valid.'); return $r }
     $r.Recipe = $recipe
     $r.Pushable = [bool](Get-PiProp $recipe 'Pushable' $false)
     $r.PushNotes = [string](Get-PiProp $recipe 'PushNotes' '')
     $base = (Resolve-Path -LiteralPath $RecipeDir).ProviderPath.TrimEnd('\')
     foreach ($f in @(ConvertTo-PiArray (Get-PiProp $recipe 'PackageFiles'))) {
         $rel = [string](Get-PiProp $f 'Path' '')
-        if (-not $rel -or $rel -match '(^|[\\/])\.\.([\\/]|$)' -or [IO.Path]::IsPathRooted($rel)) { $problems += ('unsafe package path: ' + $rel); continue }
+        if (-not $rel -or $rel -match '(^|[\\/])\.\.([\\/]|$)' -or [IO.Path]::IsPathRooted($rel)) { $problems += ('A driver file has an unsafe path: ' + $rel); continue }
         $p = Join-Path $base $rel
-        if (-not (Test-Path -LiteralPath $p)) { $problems += ('package file missing: ' + $rel); continue }
-        if ((Get-PiPushHash $p) -ne ([string](Get-PiProp $f 'Sha256' '')).ToLowerInvariant()) { $problems += ('package file does not match its recorded sha256: ' + $rel) }
+        if (-not (Test-Path -LiteralPath $p)) { $problems += ('A driver file is missing: ' + $rel); continue }
+        if ((Get-PiPushHash $p) -ne ([string](Get-PiProp $f 'Sha256' '')).ToLowerInvariant()) { $problems += ('A driver file has changed since it was recorded: ' + $rel) }
     }
     $r.Problems = @($problems)
     $r.Ok = ($problems.Count -eq 0)
@@ -282,7 +282,7 @@ function Get-PiPushStatusText {
     switch ($Status) {
         'Ready' { return 'READY' }
         'Unreachable' { return 'not reachable' }
-        'WinRmOff' { return 'WinRM off - run Enable-PushAcceptance there' }
+        'WinRmOff' { return 'remote access is off - run Enable-PushAcceptance on that PC' }
         default { return $Status }
     }
 }
@@ -319,9 +319,9 @@ function Invoke-PiPushTarget {
     $session = $null
     try {
         $files = @(Get-PiPushFileSet -RecipeDir $RecipeDir -ToolRoot $ToolRoot)
-        Write-PiLog ('{0}: opening a session' -f $Target.Name) -Show
+        Write-PiLog ('{0}: connecting...' -f $Target.Name) -Show
         $session = Invoke-PiPushOp 'NewSession' @{ Address = $addr; Credential = $Credential }
-        if ($null -eq $session) { throw 'could not open a session' }
+        if ($null -eq $session) { throw 'could not connect to that PC' }
 
         $dirs = @()
         foreach ($f in $files) {
@@ -329,7 +329,8 @@ function Invoke-PiPushTarget {
             if ($dirs -notcontains $d) { $dirs += $d }
         }
         [void](Invoke-PiPushOp 'RemotePrepare' @{ Session = $session; Dirs = @($dirs) })
-        Write-PiLog ('{0}: copying {1} file(s) to {2}' -f $Target.Name, $files.Count, $stage) -Show
+        Write-PiLog ('{0}: copying {1} files to {2}' -f $Target.Name, $files.Count, $stage)
+        Write-PiLog ('{0}: copying the installer files...' -f $Target.Name) -Show
         foreach ($f in $files) {
             [void](Invoke-PiPushOp 'CopyFile' @{ Session = $session; Local = $f.Local; Remote = ($stage + '\' + $f.Rel) })
         }
@@ -341,9 +342,9 @@ function Invoke-PiPushTarget {
             $want = Get-PiPushHash $f.Local
             $got = ''
             if ($far.ContainsKey($f.Rel)) { $got = $far[$f.Rel] }
-            if ($got -ne $want) { throw ('{0} did not arrive intact (sha256 differs); nothing was installed' -f $f.Rel) }
+            if ($got -ne $want) { throw ('{0} did not arrive intact on the other PC. Nothing was installed there.' -f $f.Rel) }
         }
-        Write-PiLog ('{0}: all {1} file(s) verified on the target' -f $Target.Name, $files.Count) -Level Ok -Show
+        Write-PiLog ('{0}: files copied and checked.' -f $Target.Name) -Level Ok -Show
 
         $applyPath = $stage + '\engine\Apply-Recipe.ps1'
         $remoteRecipe = $stage + '\recipe'
@@ -357,14 +358,15 @@ function Invoke-PiPushTarget {
         if ($chkCode -eq 6) {
             $why = @($chkLines | Where-Object { $_ -match '^\s*-\s' } | ForEach-Object { $_.Trim() })
             $Target.Status = 'DoesNotFit'; $Target.ExitCode = 6
-            $Target.Message = ('Needs its own run (nothing was changed). ' + ($why -join '; ')).Trim()
+            $Target.Message = ('This PC needs its own run of the installer. Nothing was changed there. ' + ($why -join '; ')).Trim()
             $Target.LogTail = @($chkLines | Select-Object -Last 8)
             Write-PiLog ('{0}: {1}' -f $Target.Name, $Target.Message) -Level Warn -Show
             return $Target
         }
         if ($chkCode -ne 0) {
             $Target.Status = 'Failed'; $Target.ExitCode = $chkCode
-            $Target.Message = 'The check on the target failed (exit {0}). Nothing was installed.' -f $chkCode
+            Write-PiLog ('{0}: check exit code {1}' -f $Target.Name, $chkCode)
+            $Target.Message = 'The check on that PC failed. Nothing was installed there.'
             $Target.LogTail = @($chkLines | Select-Object -Last 8)
             Write-PiLog ('{0}: {1}' -f $Target.Name, $Target.Message) -Level Error -Show
             return $Target
@@ -374,7 +376,7 @@ function Invoke-PiPushTarget {
         # session has no console, so the answer goes in through the child process's stdin. That is allowed ONLY because
         # the technician already approved this exact recipe for this exact target list through ApprovePush ($Approved
         # is checked above). Apply-Recipe itself has no auto-approve switch and keeps asking when run by hand.
-        Write-PiLog ('{0}: installing' -f $Target.Name) -Show
+        Write-PiLog ('{0}: installing...' -f $Target.Name) -Show
         $run = Invoke-PiPushOp 'RemoteRun' @{ Session = $session; ScriptPath = $applyPath; RecipeDir = $remoteRecipe
             LogDir = $script:PushRunsDir; CheckOnly = $false; Answer = 'y' }
         $lines = @(ConvertTo-PiArray (Get-PiProp $run 'Lines'))
@@ -382,26 +384,27 @@ function Invoke-PiPushTarget {
         $Target.ExitCode = $code
         $Target.LogTail = @($lines | Select-Object -Last 8)
         foreach ($l in $lines) {
-            $m = [regex]::Match([string]$l, 'Run folder \(Undo\.ps1 -RunRoot works here\):\s*(.+)$')
+            $m = [regex]::Match([string]$l, 'Install log folder \(needed to undo this install later\):\s*(.+)$')
             if ($m.Success) { $Target.RunFolder = $m.Groups[1].Value.Trim() }
         }
         if ($Target.RunFolder) { $undo = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}\engine\Undo.ps1" -RunRoot "{1}"' -f $stage, $Target.RunFolder }
         $Target.UndoCommand = $undo
         if ($code -eq 0) {
             $Target.Status = 'Ok'
-            $Target.Message = 'Installed. The default printer is applied at the next sign-in there.'
-            Write-PiLog ('{0}: installed' -f $Target.Name) -Level Ok -Show
+            $Target.Message = 'Installed. It becomes the default printer the next time someone signs in there.'
+            Write-PiLog ('{0}: installed.' -f $Target.Name) -Level Ok -Show
         } else {
             $Target.Status = 'Failed'
             $last = ''
             if ($Target.LogTail.Count -gt 0) { $last = [string]$Target.LogTail[$Target.LogTail.Count - 1] }
-            $Target.Message = ('Apply-Recipe exited {0}. {1}' -f $code, $last).Trim()
+            Write-PiLog ('{0}: Apply-Recipe exit code {1}' -f $Target.Name, $code)
+            $Target.Message = ('The install failed on that PC. {0}' -f $last).Trim()
             Write-PiLog ('{0}: {1}' -f $Target.Name, $Target.Message) -Level Error -Show
         }
     } catch {
         $Target.Status = 'Failed'
         $Target.Message = ($_.Exception.Message -replace '\s+', ' ')
-        Write-PiLog ('{0}: failed - {1}' -f $Target.Name, $Target.Message) -Level Error -Show
+        Write-PiLog ('{0}: could not finish: {1}' -f $Target.Name, $Target.Message) -Level Error -Show
     } finally {
         if ($null -ne $session) { try { [void](Invoke-PiPushOp 'RemoveSession' @{ Session = $session }) } catch { } }
     }
@@ -438,32 +441,32 @@ function Invoke-PiPush {
     $done = { param($name, $msg, $path, $targets) return [pscustomobject]@{ ExitName = $name; Message = $msg; JsonPath = $path; Targets = @($targets) } }
 
     $v = Test-PiRecipeFolder -RecipeDir $RecipeDir
-    if ($null -eq $v.Recipe) { return (& $done 'BadInput' ('recipe.json is missing or not valid in ' + $RecipeDir) '' @()) }
+    if ($null -eq $v.Recipe) { return (& $done 'BadInput' ('The install folder does not hold a usable install description: ' + $RecipeDir) '' @()) }
     if (-not $v.Pushable) {
-        Write-PiLog 'This recipe cannot be pushed live.' -Level Warn -Show
+        Write-PiLog 'This install cannot be pushed to other PCs from here.' -Level Warn -Show
         if ($v.PushNotes) { Write-PiLog ('  ' + $v.PushNotes) -Level Warn -Show }
-        Write-PiLog 'Use Export-Kit.ps1 to make a portable kit and run it on each PC.' -Level Warn -Show
-        return (& $done 'DoesNotFit' 'Not pushable; use Export-Kit.ps1.' '' @())
+        Write-PiLog 'Make a portable kit instead (Export-Kit.ps1) and run it on each PC.' -Level Warn -Show
+        return (& $done 'DoesNotFit' 'This install cannot be pushed. Make a portable kit instead.' '' @())
     }
     if (-not $v.Ok) {
         foreach ($p in $v.Problems) { Write-PiLog ('  - ' + $p) -Level Error -Show }
-        return (& $done 'BadInput' 'The recipe package is not intact; refusing to push it.' '' @())
+        return (& $done 'BadInput' 'The driver files are not intact, so nothing was sent.' '' @())
     }
     $recipe = $v.Recipe
 
     $cands = @(Resolve-PiPushTargetList -Targets $Targets)
     if ($Scan) {
-        Write-PiLog 'Scanning the local networks for Windows PCs...' -Show
+        Write-PiLog 'Looking for Windows PCs on the local networks...' -Show
         foreach ($c in @(Find-PiScanTargets)) {
             if (@($cands | Where-Object { $_.Address -ieq $c.Address }).Count -eq 0) { $cands += $c }
         }
     }
-    if ($cands.Count -eq 0) { return (& $done 'BadInput' 'No targets: give -Targets <name,name> and/or -Scan.' '' @()) }
+    if ($cands.Count -eq 0) { return (& $done 'BadInput' 'No other PCs were chosen. Give their names or IP addresses, or let the tool search the network.' '' @()) }
 
     $rows = @(Get-PiPushReadiness -Targets $cands)
     $order = @{ Ready = 0; WinRmOff = 1; Unreachable = 2 }
     $rows = @($rows | Sort-Object @{ Expression = { $order[[string]$_.Status] } }, Address)
-    Write-PiLog 'Other PCs:' -Show
+    Write-PiLog 'Other PCs found:' -Show
     foreach ($t in $rows) {
         $label = (Get-PiPushStatusText $t.Status)
         $who = $t.Address
@@ -473,21 +476,21 @@ function Invoke-PiPush {
     $ready = @($rows | Where-Object { $_.Status -eq 'Ready' })
     if ($ready.Count -eq 0) {
         $p = Save-PiPushJson -RecipeDir $RecipeDir -Stamp $Stamp -Recipe $recipe -Targets $rows -ExitName 'NeedsInput'
-        return (& $done 'NeedsInput' 'No PC is READY. Run Enable-PushAcceptance.bat on each target (once), then try again.' $p $rows)
+        return (& $done 'NeedsInput' 'No PC is ready. On each PC you want to use, run Enable-PushAcceptance.bat once, then try again.' $p $rows)
     }
 
     # ApprovePush: the one approval that covers this recipe and the READY list above. Without a y nothing else happens.
     $ans = [string](@(& $ApprovePrompt) | Select-Object -Last 1)
     if ($ans.Trim() -ine 'y') {
         $p = Save-PiPushJson -RecipeDir $RecipeDir -Stamp $Stamp -Recipe $recipe -Targets $rows -ExitName 'Declined'
-        return (& $done 'Declined' 'Not approved; nothing was sent.' $p $rows)
+        return (& $done 'Declined' 'Not approved. Nothing was sent.' $p $rows)
     }
     $approved = $true
 
     $cred = Invoke-PiPushOp 'GetCredential' @{ Message = 'Administrator login for the other PCs (kept in memory only, never saved)' }
     if ($null -eq $cred) {
         $p = Save-PiPushJson -RecipeDir $RecipeDir -Stamp $Stamp -Recipe $recipe -Targets $rows -ExitName 'Declined'
-        return (& $done 'Declined' 'No credential given; nothing was sent.' $p $rows)
+        return (& $done 'Declined' 'No login was given. Nothing was sent.' $p $rows)
     }
 
     # TrustedHosts: add only the needed addresses; put the original value back at the end, whatever happens.
@@ -500,11 +503,12 @@ function Invoke-PiPush {
             try {
                 Invoke-PiPushOp 'SetTrustedHosts' @{ Value = $plan.NewValue }
                 $changed = $true
-                Write-PiLog ('TrustedHosts: added {0} (restored when finished)' -f ($plan.Needed -join ', ')) -Show
+                Write-PiLog ('TrustedHosts: added {0}' -f ($plan.Needed -join ', '))
+                Write-PiLog ('Allowing this PC to connect to {0} for now (put back at the end).' -f ($plan.Needed -join ', ')) -Show
             } catch {
                 $setOk = $false
                 foreach ($t in $ready) { $t.Status = 'Failed'; $t.Message = 'Could not update TrustedHosts: ' + ($_.Exception.Message -replace '\s+', ' ') }
-                Write-PiLog 'Could not update TrustedHosts (run as administrator).' -Level Error -Show
+                Write-PiLog 'Could not allow connections to the other PCs. Start the installer as administrator.' -Level Error -Show
             }
         }
         if ($setOk) {
@@ -515,28 +519,28 @@ function Invoke-PiPush {
         }
     } finally {
         if ($changed) {
-            try { Invoke-PiPushOp 'SetTrustedHosts' @{ Value = $orig }; Write-PiLog 'TrustedHosts restored.' -Show }
-            catch { Write-PiLog ('Could not restore TrustedHosts. The original value was: "{0}"' -f $orig) -Level Error -Show }
+            try { Invoke-PiPushOp 'SetTrustedHosts' @{ Value = $orig }; Write-PiLog 'The connection permissions were put back as they were.' -Show }
+            catch { Write-PiLog ('Could not put the connection permissions (TrustedHosts) back. The original value was: "{0}"' -f $orig) -Level Error -Show }
         }
     }
 
     $failed = @($ready | Where-Object { $_.Status -eq 'Failed' })
     $nofit = @($ready | Where-Object { $_.Status -eq 'DoesNotFit' })
     $okc = @($ready | Where-Object { $_.Status -eq 'Ok' })
-    $exitName = 'Ok'; $msg = ('Pushed to {0} PC(s).' -f $okc.Count)
-    if ($nofit.Count -gt 0) { $exitName = 'DoesNotFit'; $msg = ('{0} PC(s) need their own run (nothing was changed there); {1} installed.' -f $nofit.Count, $okc.Count) }
-    if ($failed.Count -gt 0) { $exitName = 'Error'; $msg = ('{0} PC(s) failed, {1} installed, {2} need their own run.' -f $failed.Count, $okc.Count, $nofit.Count) }
+    $exitName = 'Ok'; $msg = ('Installed on {0} PC(s).' -f $okc.Count)
+    if ($nofit.Count -gt 0) { $exitName = 'DoesNotFit'; $msg = ('{0} PC(s) need their own run of the installer (nothing was changed there). Installed on {1}.' -f $nofit.Count, $okc.Count) }
+    if ($failed.Count -gt 0) { $exitName = 'Error'; $msg = ('It failed on {0} PC(s). Installed on {1}; {2} need their own run of the installer.' -f $failed.Count, $okc.Count, $nofit.Count) }
 
     Write-PiLog '' -Show
     Write-PiLog 'Summary:' -Show
     foreach ($t in $rows) {
-        $code = ''; if ($null -ne $t.ExitCode) { $code = [string]$t.ExitCode }
         $text = $t.Message; if (-not $text) { $text = $t.Detail }
-        Write-PiLog ('  {0,-14} {1,-12} {2,-4} {3}' -f $t.Address, $t.Status, $code, $text) -Show
-        if ($t.UndoCommand) { Write-PiLog ('      undo there: ' + $t.UndoCommand) -Show }
+        $word = switch ([string]$t.Status) { 'Ok' { 'installed' } 'Failed' { 'FAILED' } 'DoesNotFit' { 'needs own run' } 'Ready' { 'not tried' } 'WinRmOff' { 'remote access off' } 'Unreachable' { 'not reachable' } default { [string]$t.Status } }
+        Write-PiLog ('  {0,-14} {1,-18} {2}' -f $t.Address, $word, $text) -Show
+        if ($t.UndoCommand) { Write-PiLog ('      To undo it there, run: ' + $t.UndoCommand) -Show }
     }
     $path = Save-PiPushJson -RecipeDir $RecipeDir -Stamp $Stamp -Recipe $recipe -Targets $rows -ExitName $exitName
-    Write-PiLog ('Push report: ' + $path) -Show
+    Write-PiLog ('The push report is saved here: ' + $path) -Show
     return (& $done $exitName $msg $path $rows)
 }
 
@@ -568,7 +572,7 @@ function Get-PiKitBatText {
         'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%engine\Apply-Recipe.ps1" -RecipeDir "%HERE%recipe" -LogDir "%ProgramData%\RIT-PrinterInstaller\Runs"',
         'set "RC=%errorlevel%"',
         'echo.',
-        'set "MSG=The install did not finish, exit code %RC%. Read the messages above."',
+        'set "MSG=The install did not finish (code %RC%). Read the messages above."',
         'if "%RC%"=="0" set "MSG=Done. The printer is installed."',
         'if "%RC%"=="3" set "MSG=Nothing was installed because the answer was not y."',
         'if "%RC%"=="6" set "MSG=This PC does not fit this kit. Nothing was changed. This PC needs its own install."',
@@ -593,44 +597,41 @@ function Get-PiKitStepText {
     param($Step)
     $k = [string](Get-PiProp $Step 'Kind' '')
     switch ($k) {
-        'StageInf' { return 'Adds the printer driver files to Windows (driver store).' }
+        'StageInf' { return 'Adds the printer driver files to Windows.' }
         'AddDriver' { return ('Installs the printer driver "{0}".' -f (Get-PiProp $Step 'Name' '')) }
-        'AddTcpIpPort' { return ('Creates a network port to {0}.' -f (Get-PiProp $Step 'Address' '')) }
-        'AddIppPrinter' { return ('Adds the printer over the network (IPP) at {0}.' -f (Get-PiProp $Step 'Uri' '')) }
-        'AddPrinter' { return ('Creates the printer "{0}".' -f (Get-PiProp $Step 'Name' '')) }
+        'AddTcpIpPort' { return ('Sets up the connection to the printer at {0}.' -f (Get-PiProp $Step 'Address' '')) }
+        'AddIppPrinter' { return ('Adds the printer with Windows built-in driverless printing at {0}.' -f (Get-PiProp $Step 'Uri' '')) }
+        'AddPrinter' { return ('Adds the printer "{0}".' -f (Get-PiProp $Step 'Name' '')) }
         'AddConnection' { return ('Connects this PC to the shared printer {0}.' -f (Get-PiProp $Step 'Path' '')) }
         'RunInstaller' {
-            if ([bool](Get-PiProp $Step 'Interactive' $false)) { return 'Starts the manufacturer installer. ITS OWN WINDOW OPENS: click through it (Next, Accept, Finish).' }
-            return 'Runs the manufacturer installer quietly (no window).'
+            if ([bool](Get-PiProp $Step 'Interactive' $false)) { return "Starts the manufacturer's installer. Its own window opens: click through it (Next, Accept, Finish)." }
+            return "Runs the manufacturer's installer quietly (no window)."
         }
         'WaitUsbDevice' { return 'Waits for the printer on a USB cable. You will be asked to plug the cable in and turn the printer on, then press Enter.' }
-        'Configure' { return 'Sets the printer defaults (paper size, and so on).' }
+        'Configure' { return 'Sets the paper size and other printer settings.' }
         'UserDefault' { return 'Makes it the default printer for the signed-in user (at the next sign-in if nobody is signed in).' }
-        default { return ('Step: ' + $k) }
+        default { return 'One more setup step.' }
     }
 }
 
 function Get-PiKitReadmeText {
     param([Parameter(Mandatory = $true)]$Recipe)
     $pr = Get-PiProp $Recipe 'Printer'
-    $name = ('{0} {1}' -f (Get-PiProp $pr 'Vendor' ''), (Get-PiProp $pr 'Model' '')).Trim()
-    if (-not $name) { $name = 'a printer' }
+    $name = Get-PiPrinterText $pr
+    if ($name -eq 'The printer') { $name = 'a printer' }
     $steps = @(ConvertTo-PiArray (Get-PiProp $Recipe 'Steps'))
     $L = New-Object Collections.Generic.List[string]
-    $L.Add('Printer Installer kit - ' + $name)
-    $L.Add('==============================================')
+    $L.Add('Printer Installer kit: ' + $name)
+    $L.Add('')
     $L.Add(('Made on {0} on {1} with Printer Installer {2}.' -f (Get-PiProp $Recipe 'CreatedOn' 'a technician PC'), (Get-PiProp $Recipe 'CreatedAt' ''), (Get-PiProp $Recipe 'ToolVersion' '')))
     $L.Add('')
-    $L.Add('WHAT THIS DOES')
+    $L.Add('What this does')
     $L.Add('This kit installs the same printer that was already installed and tested on another PC.')
-    $addr = [string](Get-PiProp $pr 'Address' ''); $share = [string](Get-PiProp $pr 'SharePath' '')
-    if ($addr) { $L.Add('The printer is at network address ' + $addr + '.') }
-    if ($share) { $L.Add('The printer is the shared printer ' + $share + '.') }
     $L.Add('On this PC it will:')
     foreach ($s in $steps) { $L.Add('  - ' + (Get-PiKitStepText $s)) }
     $L.Add('Nothing that was already on this PC is removed.')
     $L.Add('')
-    $L.Add('HOW TO USE IT')
+    $L.Add('How to use it')
     $L.Add('1. Copy the whole kit folder to this PC (or run it from a USB drive).')
     $L.Add('2. Double-click Install-Printer.bat and answer Yes to the Windows administrator prompt.')
     $L.Add('3. When it asks "Install the printer from this recipe? [y/N]", type y and press Enter.')
@@ -639,23 +640,23 @@ function Get-PiKitReadmeText {
     $hasInt = @($steps | Where-Object { [string](Get-PiProp $_ 'Kind' '') -eq 'RunInstaller' -and [bool](Get-PiProp $_ 'Interactive' $false) }).Count -gt 0
     if ($hasUsb -or $hasInt) {
         $L.Add('')
-        $L.Add('YOU WILL BE ASKED TO DO SOMETHING')
+        $L.Add('You will be asked to do something')
         if ($hasUsb) { $L.Add('  - Plug the printer in by USB cable and turn it on when the window asks, then press Enter.') }
-        if ($hasInt) { $L.Add('  - The manufacturer installer opens its own window. Click through it until it finishes.') }
+        if ($hasInt) { $L.Add("  - The manufacturer's installer opens its own window. Click through it until it finishes.") }
     }
     $L.Add('')
-    $L.Add('IF IT SAYS THE KIT DOES NOT FIT')
-    $L.Add('The kit checks this PC first (32/64-bit/ARM, Windows protected print mode, whether the printer answers).')
+    $L.Add('If it says the kit does not fit')
+    $L.Add('The kit checks this PC first (32-bit, 64-bit or ARM, Windows protected print mode, whether the printer answers).')
     $L.Add('If it does not fit it changes nothing and says why. Then this PC needs its own install.')
     $L.Add('')
-    $L.Add('HOW TO UNDO')
+    $L.Add('How to undo')
     $L.Add('At the end the window shows a "Run folder" and a ready-made Undo command. To undo later:')
     $L.Add('  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<kit folder>\engine\Undo.ps1" -RunRoot "<run folder>"')
     $L.Add('Run folders are under C:\ProgramData\RIT-PrinterInstaller\Runs, named <PC name>-applied-<date>.')
     $L.Add('Undo lists what this install created and asks you to type UNDO. It removes only what this install added.')
     $L.Add('')
-    $L.Add('LOGS')
-    $L.Add('Everything is logged in run.log inside the run folder.')
+    $L.Add('Log')
+    $L.Add('Everything is written to the log file (run.log) inside the run folder.')
     return (($L.ToArray() -join "`r`n") + "`r`n")
 }
 
@@ -665,14 +666,14 @@ function New-PiKit {
     if (-not $Stamp) { $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss' }
     $RecipeDir = (Resolve-Path -LiteralPath $RecipeDir).ProviderPath.TrimEnd('\')
     $v = Test-PiRecipeFolder -RecipeDir $RecipeDir
-    if ($null -eq $v.Recipe) { throw 'recipe.json is missing or not valid' }
-    if (-not $v.Ok) { throw ('the recipe package is not intact: ' + ($v.Problems -join '; ')) }
+    if ($null -eq $v.Recipe) { throw 'The install description is missing or not valid.' }
+    if (-not $v.Ok) { throw ('The driver files are not intact: ' + ($v.Problems -join '; ')) }
     $pr = Get-PiProp $v.Recipe 'Printer'
     $slug = (('{0}-{1}' -f (Get-PiProp $pr 'Vendor' ''), (Get-PiProp $pr 'Model' '')).ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
     if (-not $slug) { $slug = 'printer' }
     if (-not $OutDir) { $OutDir = Join-Path (Split-Path -Parent $RecipeDir) ('kit-{0}-{1}' -f $slug, $Stamp) }
     if (Test-Path -LiteralPath $OutDir) {
-        if (@(Get-ChildItem -LiteralPath $OutDir -Force).Count -gt 0) { throw ('output folder is not empty: ' + $OutDir) }
+        if (@(Get-ChildItem -LiteralPath $OutDir -Force).Count -gt 0) { throw ('The output folder is not empty: ' + $OutDir) }
     } else { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
     $OutDir = (Resolve-Path -LiteralPath $OutDir).ProviderPath.TrimEnd('\')
 

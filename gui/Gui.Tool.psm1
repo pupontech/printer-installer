@@ -12,6 +12,27 @@
 #                     reminders, undo command, run log
 Set-StrictMode -Version 2.0
 
+# Plain words for methods and printers come from the engine's own helpers (read-only import). If the engine
+# folder is not next to this file (a test copy), a short generic wording is used instead.
+$script:PiCommon = Join-Path (Split-Path -Parent $PSScriptRoot) 'engine\PrinterInstaller.Common.psm1'
+if (Test-Path -LiteralPath $script:PiCommon -PathType Leaf) {
+    try { Import-Module $script:PiCommon -DisableNameChecking -ErrorAction Stop } catch { }
+}
+
+function Get-PiGuiOptionText {
+    param($Option)
+    if ($null -eq $Option) { return '' }
+    if (Get-Command Get-PiOptionText -ErrorAction SilentlyContinue) { return [string](Get-PiOptionText $Option) }
+    return 'the selected way'
+}
+
+function Get-PiGuiPrinterText {
+    param($Printer)
+    if ($null -eq $Printer) { return '' }
+    if (Get-Command Get-PiPrinterText -ErrorAction SilentlyContinue) { return [string](Get-PiPrinterText $Printer) }
+    return ((@([string](Get-GuiProp $Printer 'Vendor' ''), [string](Get-GuiProp $Printer 'Model' '')) | Where-Object { $_ }) -join ' ')
+}
+
 function Get-PiGuiRunsBase {
     param($Session)
     $b = [string]$Session.RunRootBase
@@ -28,11 +49,6 @@ function Get-PiGuiPlanFacts {
     $plan = $r.Data
     $reasons = @(ConvertTo-GuiItems (Get-GuiProp $plan 'Reasons' $null))
     $options = @(ConvertTo-GuiItems (Get-GuiProp $plan 'Options' $null))
-    $methodOf = {
-        param([string]$Id)
-        foreach ($o in $options) { if ([string](Get-GuiProp $o 'Id' '') -eq $Id) { return [string](Get-GuiProp $o 'Method' '') } }
-        return ''
-    }
     $whyOf = {
         param([string]$Id)
         foreach ($x in $reasons) {
@@ -40,23 +56,29 @@ function Get-PiGuiPlanFacts {
         }
         return ''
     }
+    $optOf = {
+        param([string]$Id)
+        foreach ($o in $options) { if ([string](Get-GuiProp $o 'Id' '') -eq $Id) { return $o } }
+        return $null
+    }
     $print = Get-GuiProp $plan 'Print' $null
     $scan = Get-GuiProp $plan 'Scan' $null
     $pid1 = [string](Get-GuiProp $print 'Chosen' '')
     $sid1 = [string](Get-GuiProp $scan 'Chosen' '')
     $fb = @()
-    foreach ($f in @(ConvertTo-GuiItems (Get-GuiProp $print 'Fallbacks' $null))) { $fb += ('print ' + [string]$f) }
-    foreach ($f in @(ConvertTo-GuiItems (Get-GuiProp $scan 'Fallbacks' $null))) { $fb += ('scan ' + [string]$f) }
+    foreach ($f in @(ConvertTo-GuiItems (Get-GuiProp $print 'Fallbacks' $null))) { $t = Get-PiGuiOptionText (& $optOf ([string]$f)); if ($t) { $fb += $t } }
+    foreach ($f in @(ConvertTo-GuiItems (Get-GuiProp $scan 'Fallbacks' $null))) { $t = Get-PiGuiOptionText (& $optOf ([string]$f)); if ($t) { $fb += ('scanning: ' + $t) } }
     $need = @()
     foreach ($n in @(ConvertTo-GuiItems (Get-GuiProp $plan 'UserInputNeeded' $null))) { $need += [string](Get-GuiProp $n 'Text' '') }
     $scanReason = $(if ($sid1) { & $whyOf $sid1 } else { [string](Get-GuiProp $scan 'NotNeededReason' '') })
     return @{
+        PrinterText = Get-PiGuiPrinterText (Get-GuiProp $plan 'Printer' $null)
         QueueName = [string](Get-GuiProp $plan 'QueueName' '')
-        PrintMethod = $(if ($pid1) { (& $methodOf $pid1) + ' (' + $pid1 + ')' } else { '' })
+        PrintMethod = $(if ($pid1) { Get-PiGuiOptionText (& $optOf $pid1) } else { '' })
         PrintReason = $(if ($pid1) { & $whyOf $pid1 } else { 'nothing usable was found' })
-        ScanMethod = $(if ($sid1) { (& $methodOf $sid1) + ' (' + $sid1 + ')' } else { 'none' })
+        ScanMethod = $(if ($sid1) { Get-PiGuiOptionText (& $optOf $sid1) } else { 'none' })
         ScanReason = $scanReason
-        Fallbacks = $(if ($fb.Count -gt 0) { $fb -join ', ' } else { 'none' })
+        Fallbacks = $(if ($fb.Count -gt 0) { $fb -join '; ' } else { 'none' })
         InputNeeded = ($need -join '; ')
         PlanFile = (Join-Path $RunRoot 'plan.json')
     }
@@ -65,9 +87,9 @@ function Get-PiGuiPlanFacts {
 Register-GuiHook -Name 'After:Decide' -Script {
     param($Session, $Action, $ExitCode)
     $f = Get-PiGuiPlanFacts -RunRoot $Session.RunRoot
-    if ($null -eq $f) { return @{ Status = 'Warn'; Message = 'plan.json could not be read, so the plan is not summarised here.' } }
+    if ($null -eq $f) { return @{ Status = 'Warn'; Message = 'The plan could not be read, so it is not summarised here.' } }
     foreach ($k in @($f.Keys)) { $Session.Vars[[string]$k] = [string]$f[$k] }
-    return @{ Message = ('Plan: ' + $f.PrintMethod + '; queue ' + $f.QueueName) }
+    return @{ Message = 'The plan is ready.' }
 }
 
 Register-GuiHook -Name 'After:Installed' -Script {
@@ -151,30 +173,31 @@ Register-GuiHook -Name 'Summary' -Script {
         } elseif ($Session.Phase -eq 'PLAN') {
             if ($f) { $rows += @{ Label = 'Outcome'; Value = 'Plan only: nothing was changed on this PC.'; Tone = 'SuccessFg' } }
         } elseif ($f) {
-            $rows += @{ Label = 'Outcome'; Value = 'Nothing was installed on this PC by this run (declined, stopped, or every method failed and was undone).'; Tone = 'WarningFg' }
+            $rows += @{ Label = 'Outcome'; Value = 'Nothing was installed on this PC by this run (declined, stopped, or every way failed and was undone).'; Tone = 'WarningFg' }
         }
         if ($f) {
-            $rows += @{ Label = 'Queue name'; Value = $f.QueueName }
-            $rows += @{ Label = 'Print method'; Value = ($f.PrintMethod + $(if ($f.PrintReason) { ' - ' + $f.PrintReason } else { '' })) }
-            $rows += @{ Label = 'Scan method'; Value = ($f.ScanMethod + $(if ($f.ScanReason) { ' - ' + $f.ScanReason } else { '' })) }
-            $rows += @{ Label = 'Fallbacks'; Value = $f.Fallbacks }
+            if ($f.PrinterText) { $rows += @{ Label = 'Printer'; Value = $f.PrinterText } }
+            $rows += @{ Label = 'Name on this PC'; Value = $f.QueueName }
+            $rows += @{ Label = 'How it prints'; Value = $(if ($f.PrintMethod) { $f.PrintMethod } else { 'no usable way was found' }) }
+            $rows += @{ Label = 'How it scans'; Value = $(if ($f.ScanMethod -eq 'none') { 'no scanner is set up' + $(if ($f.ScanReason) { ' - ' + $f.ScanReason } else { '' }) } else { $f.ScanMethod }) }
+            $rows += @{ Label = 'If that fails'; Value = $f.Fallbacks }
             if ($f.InputNeeded) { $rows += @{ Label = 'You may be asked'; Value = $f.InputNeeded; Tone = 'WarningFg' } }
         }
         if ($installed -and $res.Ok -and $null -ne $res.Data) {
             $d = $res.Data
-            $rows += @{ Label = 'Installed as'; Value = [string](Get-GuiProp $d 'Queue' '') }
-            $rows += @{ Label = 'Test page'; Value = [string](Get-GuiProp $d 'TestPage' '') }
+            $tp = [string](Get-GuiProp $d 'TestPage' '')
+            $tpText = switch ($tp) { 'Printed' { 'printed' } 'Failed' { 'did not print' } 'Skipped' { 'not sent (skipped)' } default { $tp } }
+            $rows += @{ Label = 'Test page'; Value = $tpText; Tone = $(if ($tp -eq 'Failed') { 'WarningFg' } else { 'Foreground' }) }
             $sl = Get-GuiProp $d 'ScannerListed' $null
-            if ($null -ne $sl) { $rows += @{ Label = 'Scanner listed'; Value = $(if ([bool]$sl) { 'yes' } else { 'NO - the scan driver may need its own run'; }); Tone = $(if ([bool]$sl) { 'Foreground' } else { 'WarningFg' }) } }
-            $rows += @{ Label = 'Other PCs'; Value = $(if ([bool](Get-GuiProp $d 'Pushable' $false)) { 'this install can be pushed (Push to other PCs, recipe folder below)' } else { 'cannot be pushed live. ' + [string](Get-GuiProp $d 'PushNotes' '') }) }
+            if ($null -ne $sl) { $rows += @{ Label = 'Scanner'; Value = $(if ([bool]$sl) { 'Windows lists it' } else { 'Windows does not list it yet - the scan driver may need its own run' }); Tone = $(if ([bool]$sl) { 'Foreground' } else { 'WarningFg' }) } }
+            $rows += @{ Label = 'Other PCs'; Value = $(if ([bool](Get-GuiProp $d 'Pushable' $false)) { 'this install can be copied to other PCs with "Push a finished install to other PCs"' } else { 'cannot be copied to other PCs directly. ' + [string](Get-GuiProp $d 'PushNotes' '') }) }
             foreach ($m in @(ConvertTo-GuiItems (Get-GuiProp $d 'Reminders' $null))) { $rows += @{ Label = 'Reminder'; Value = [string]$m; Tone = 'WarningFg' } }
-            $u = [string](Get-GuiProp $d 'UndoCommand' '')
-            if ($u) { $rows += @{ Label = 'To undo'; Value = ('use the "Undo a run" mode, or run: ' + $u) } }
+            $rows += @{ Label = 'To undo'; Value = 'use "Undo a run" in this window' }
         }
         $log = Join-Path $root 'run.log'
-        if (Test-Path -LiteralPath $log -PathType Leaf) { $rows += @{ Label = 'Run log'; Value = $log; Path = $log } }
+        if (Test-Path -LiteralPath $log -PathType Leaf) { $rows += @{ Label = 'Log of this run'; Value = $log; Path = $log } }
     } catch {
-        $rows += @{ Label = 'Summary'; Value = ('could not be read (' + $_.Exception.Message + ')'); Tone = 'WarningFg' }
+        $rows += @{ Label = 'Summary'; Value = 'The summary could not be built.'; Tone = 'WarningFg' }
     }
     return $rows
 }

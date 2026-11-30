@@ -92,7 +92,7 @@ Use `Exit-Pi -Code <name>` (writes a closing log line, then `exit <n>`).
 1-Find.ps1      -RunRoot <dir> [-Target <ip|hostname|\\server\queue|usb>] [-PrintServer <name>] [-NoScan]
 2-Identify.ps1  -RunRoot <dir> [-PrintServer <name>]
 3-Options.ps1   -RunRoot <dir> [-NoLive]
-4-Decide.ps1    -RunRoot <dir> [-Prefer <Method>] [-PrintOnly]
+4-Decide.ps1    -RunRoot <dir> [-Prefer <Method>] [-PrintOnly] [-Brief]   (-Brief: install runs, one line; the full plan is shown at approval)
 Install-WithFallback.ps1 -RunRoot <dir> [-PackagePath <file or folder>] [-NoTestPage]   (-NoTestPage is passed on to 8-Test)
 5-Get.ps1       -RunRoot <dir> -Attempt <n> [-PackagePath <file or folder>]
 6-Install.ps1   -RunRoot <dir> -Attempt <n>
@@ -272,6 +272,29 @@ Paths in steps are relative to the folder holding the steps file (run folder or 
   "Pushable": true, "PushNotes": "", "Reminders": ["Reserve 10.0.0.50 in the router (DHCP reservation)."],
   "UndoCommand": "Undo.ps1 -RunRoot ..." }
 ```
+
+## Console text (rule, 2026-11-30)
+
+Everything a technician sees in the console or the window is plain, short English for someone who has never
+read this file. The run log (`Write-PiLog` without `-Show`) keeps the technical detail.
+
+- **Never on screen:** option ids (`brother-handoff-print-ql-700`), Method/Source/Connection/Kind values
+  (`VendorDriverOnly`, `Handoff`, `Usb`, `ManualDownload`), JSON field or file names, exit-code names, stage
+  numbers, zero-based counters ("attempt 0"), raw lists of sources ("[Snmp]"), `$null`/True/False, stack
+  traces. Use the Common helpers: `Get-PiPrinterText` ("Brother QL-700 on USB"), `Get-PiMethodText` /
+  `Get-PiOptionText` ("the manufacturer's driver for this model"), `Get-PiVendorName` ("HP").
+- **Shape:** say what is happening now ("Downloading the driver from Brother..."), what happened ("Driver
+  installed."), and on a problem what it means and what to do next ("The test page did not print. Trying the
+  next way: Windows' built-in driverless printing."). Count tries from 1: "Try 1 of 2".
+- Lines under about 100 characters; wrap a long sentence onto a second indented line rather than cut it.
+  Show each fact once.
+- Headings are a short phrase on their own line ("The plan", "Done"); no ALL CAPS, no `===` banners.
+- **Links the window turns into buttons** (prompt `Links` in `gui\steps.json`), exact prefixes, own line:
+  - `  Download page: <https URL>` -> button "Open the download page" (opened in the normal, non-admin browser)
+  - `  Save the file in: <folder>` -> button "Open the folder"
+  5-Get prints both before the ManualDownload question; the plan summary prints `Download page:` for any
+  hand-off option, so the ApprovePlan dialog offers the button too.
+- The question texts in the Prompts table below do NOT change with this rule (the window matches them).
 
 ## Prompts (exact text - the window matches these byte for byte)
 

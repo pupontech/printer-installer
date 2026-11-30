@@ -17,15 +17,15 @@ Import-Module (Join-Path $PSScriptRoot 'Install.Helpers.psm1') -Force -DisableNa
 
 try {
     $RunRoot = Initialize-PiRun -RunRoot $RunRoot -Stage ('7-Configure attempt ' + $Attempt)
-    if (-not (Test-PiIsAdmin)) { Exit-Pi -Code Error -Message 'This step must run as administrator.' }
+    if (-not (Test-PiIsAdmin)) { Exit-Pi -Code Error -Message 'This step needs administrator rights. Start the installer again with "Run as administrator".' }
     $plan = Read-PiJson -Path (Join-Path $RunRoot 'plan.json')
     $device = Read-PiJson -Path (Join-Path $RunRoot 'device.json')
-    if ($null -eq $plan) { Exit-Pi -Code BadInput -Message 'plan.json is missing' }
+    if ($null -eq $plan) { Exit-Pi -Code BadInput -Message 'There is no install plan yet. Run the steps again from the start.' }
     $policy = Get-PiPolicy
     $cfg = Get-PiProp $policy 'Configure'
     $queue = Resolve-PiAttemptQueue -RunRoot $RunRoot -Attempt $Attempt -Device $device -Plan $plan
-    if (-not $queue) { Exit-Pi -Code Error -Message 'Could not find the queue this attempt installed.' }
-    Write-PiLog ("configuring '{0}'" -f $queue) -Show
+    if (-not $queue) { Exit-Pi -Code Error -Message 'Could not find the printer that was just installed.' }
+    Write-PiLog ("configuring '{0}'" -f $queue)
 
     $new = @(
         [pscustomobject][ordered]@{ Kind = 'Configure'; Queue = $queue; PaperSize = [string](Get-PiProp $cfg 'PaperSize' ''); Duplex = [string](Get-PiProp $cfg 'Duplex' '') },
@@ -43,10 +43,11 @@ try {
     }
     $res = Invoke-PiRecipeSteps -Steps $new -BaseDir $RunRoot -RunRoot $RunRoot -Attempt $Attempt
     switch ($res.Status) {
-        'Ok' { Exit-Pi -Code Ok -Message 'Configured.' }
-        'NeedsInput' { Exit-Pi -Code NeedsInput -Message ('Stopped: ' + $res.Message) }
-        default { Exit-Pi -Code Error -Message ('Configure failed: ' + $res.Message) }
+        'Ok' { Exit-Pi -Code Ok -Message 'The printer is set up.' }
+        'NeedsInput' { Write-PiLog ('configure stopped: ' + $res.Message); Exit-Pi -Code NeedsInput -Message 'Stopped. What was installed so far will be removed.' }
+        default { Write-PiLog ('configure failed: ' + $res.Message) -Level Error; Exit-Pi -Code Error -Message 'The printer settings could not be applied.' }
     }
 } catch {
-    Exit-Pi -Code Error -Message ('7-Configure failed: ' + $_.Exception.Message)
+    Write-PiLog ('7-Configure failed: ' + $_.Exception.Message) -Level Error
+    Exit-Pi -Code Error -Message 'Something unexpected went wrong while setting up the printer. The details are in the log file in the run folder.'
 }

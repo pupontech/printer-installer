@@ -9,10 +9,19 @@ Import-Module (Join-Path $PSScriptRoot 'Recipe.psm1') -Force -DisableNameCheckin
 Import-Module (Join-Path $PSScriptRoot 'Install.Helpers.psm1') -Force -DisableNameChecking
 
 function Get-PiMethodName {
+    # The Method value stored in result.json (not shown on screen).
     param($Plan, [string]$Id)
     $o = Get-PiPlanOption $Plan $Id
     if ($null -eq $o) { return '' }
     return [string](Get-PiProp $o 'Method' '')
+}
+
+function Get-PiMethodWords {
+    # The same option in words, for the report and the job card.
+    param($Plan, [string]$Id)
+    $o = Get-PiPlanOption $Plan $Id
+    if ($null -eq $o) { return '' }
+    return (Get-PiOptionText $o)
 }
 
 try {
@@ -21,26 +30,31 @@ try {
     $device = Read-PiJson -Path (Join-Path $RunRoot 'device.json')
     $pc = Read-PiJson -Path (Join-Path $RunRoot 'pc.json')
     $state = Read-PiJson -Path (Join-Path $RunRoot 'state.json')
-    if ($null -eq $plan) { Exit-Pi -Code BadInput -Message 'plan.json is missing' }
+    if ($null -eq $plan) { Exit-Pi -Code BadInput -Message 'There is no install plan yet. Run the steps again from the start.' }
     $succeeded = -1
     if ($null -ne $state) { $succeeded = [int](Get-PiProp $state 'Succeeded' -1) }
     $pp = Get-PiProp $plan 'Printer'
     $pcName = [string](Get-PiProp $pc 'ComputerName' $env:COMPUTERNAME)
-    $printerText = ('{0} {1}' -f (Get-PiProp $pp 'Vendor' ''), (Get-PiProp $pp 'Model' '')).Trim()
+    $printerText = Get-PiPrinterText $pp
     $undoCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}" -RunRoot "{1}"' -f (Join-Path $PSScriptRoot 'Undo.ps1'), $RunRoot
 
     if ($succeeded -lt 0) {
         Write-PiJson -Path (Join-Path $RunRoot 'result.json') -Object ([pscustomobject][ordered]@{
                 SchemaVersion = 1; Ok = $false; Queue = ''; PrintMethod = ''; ScanMethod = ''; Attempt = -1; TestPage = 'Skipped'; ScannerListed = $null
                 Recipe = ''; Pushable = $false; PushNotes = ''; Reminders = @(); UndoCommand = $undoCmd })
-        [IO.File]::WriteAllText((Join-Path $RunRoot 'report.txt'), ("Printer Installer report`r`nPC: {0}`r`nPrinter: {1}`r`n`r`nNothing was installed: every attempt failed and was undone. See run.log.`r`n" -f $pcName, $printerText), (New-Object Text.UTF8Encoding $false))
-        Exit-Pi -Code Ok -Message 'No successful attempt; wrote a short report.'
+        $none = @('Printer installation report', ('PC: ' + $pcName), ('Printer: ' + $printerText), '',
+            'Nothing was installed: none of the ways worked, and everything that was tried has been removed.',
+            'The log file in the run folder has the details.', ('Run folder: ' + $RunRoot))
+        [IO.File]::WriteAllText((Join-Path $RunRoot 'report.txt'), (($none -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding $false))
+        Exit-Pi -Code Ok -Message 'Nothing was installed, so the report is short.'
     }
 
     $att = Get-PiPlanAttempt $plan $succeeded
     $printId = [string](Get-PiProp $att 'Print' ''); $scanId = [string](Get-PiProp $att 'Scan' '')
     $printMethod = Get-PiMethodName $plan $printId
     $scanMethod = ''; if ($scanId) { $scanMethod = Get-PiMethodName $plan $scanId }
+    $printWords = Get-PiMethodWords $plan $printId
+    $scanWords = ''; if ($scanId) { $scanWords = Get-PiMethodWords $plan $scanId }
     $test = Read-PiJson -Path (Join-Path $RunRoot ('test-attempt-{0}.json' -f $succeeded))
     $queue = [string](Get-PiProp $test 'Queue' '')
     if (-not $queue) { $queue = Resolve-PiAttemptQueue -RunRoot $RunRoot -Attempt $succeeded -Device $device -Plan $plan }
@@ -63,44 +77,46 @@ try {
             TestPage = $testPage; ScannerListed = $scannerListed; Recipe = 'recipe\recipe.json'
             Pushable = [bool]$rec.Pushable; PushNotes = [string]$rec.PushNotes; Reminders = @($reminders); UndoCommand = $undoCmd })
 
-    # why this method
+    # why this way
     $why = @()
     foreach ($r in @(ConvertTo-PiArray (Get-PiProp $plan 'Reasons'))) {
         if ([string](Get-PiProp $r 'Verdict' '') -eq 'Chosen' -and (@($printId, $scanId) -contains [string](Get-PiProp $r 'OptionId' ''))) {
-            $why += ('  - {0}: {1}' -f (Get-PiProp $r 'Track' ''), (Get-PiProp $r 'Reason' ''))
+            $trk = 'Printing'; if ([string](Get-PiProp $r 'Track' '') -eq 'Scan') { $trk = 'Scanning' }
+            $why += ('  - {0}: {1}' -f $trk, (Get-PiProp $r 'Reason' ''))
         }
     }
-    if ($succeeded -gt 0) { $why += ('  - The first {0} plan(s) failed their test and were undone; this is fallback number {0}.' -f $succeeded) }
+    if ($succeeded -gt 0) { $why += ('  - {0} earlier way(s) did not pass their test and were removed before this one.' -f $succeeded) }
 
     $L = New-Object Collections.Generic.List[string]
-    $L.Add('Printer Installer report'); $L.Add('========================')
-    $L.Add(('PC           : {0}' -f $pcName)); $L.Add(('Printer      : {0}  ({1})' -f $printerText, $(if ($conn -eq 'Shared') { [string](Get-PiProp $pp 'SharePath' '') } elseif ($addr) { $addr } else { $conn })))
-    $L.Add(('Queue        : {0}' -f $queue)); $L.Add(('Print method : {0}' -f $printMethod))
-    if ($scanId) { $L.Add(('Scan method  : {0}' -f $scanMethod)) } else { $L.Add('Scan method  : none (no scanner, or print only)') }
-    $L.Add(''); $L.Add('Why this method:'); foreach ($x in $why) { $L.Add($x) }
+    $L.Add('Printer installation report'); $L.Add('')
+    $L.Add(('PC: {0}' -f $pcName)); $L.Add(('Printer: {0}' -f $printerText))
+    $L.Add(('Printer name in Windows: {0}' -f $queue)); $L.Add(('Prints with: {0}' -f $printWords))
+    if ($scanId) { $L.Add(('Scans with: {0}' -f $scanWords)) } else { $L.Add('Scanner: none (the printer has no scanner, or only printing was asked for)') }
+    if ($why.Count -gt 0) { $L.Add(''); $L.Add('Why this way:'); foreach ($x in $why) { $L.Add($x) } }
     $L.Add(''); $L.Add('Test results:')
-    foreach ($c in @(ConvertTo-PiArray (Get-PiProp $test 'Checks'))) { $L.Add(('  - {0}: {1}{2}' -f $c.Name, $(if ($c.Ok) { 'OK' } else { 'FAILED' }), $(if ($c.Detail) { ' (' + $c.Detail + ')' } else { '' }))) }
-    $L.Add(''); $L.Add('What this run created (kept):')
-    foreach ($i in @(Get-PiCreated -RunRoot $RunRoot -Attempt $succeeded)) { if (-not (Get-PiProp $i 'Removed' $false)) { $L.Add(('  - {0}: {1}' -f $i.Kind, $i.Name)) } }
-    $L.Add(''); $L.Add('To undo everything this run installed:'); $L.Add('  ' + $undoCmd)
-    if ($reminders.Count -gt 0) { $L.Add(''); $L.Add('Reminders:'); foreach ($x in $reminders) { $L.Add('  - ' + $x) } }
-    $L.Add(''); $L.Add(('Other PCs: {0}' -f $(if ($rec.Pushable) { 'this install can be pushed (recipe\recipe.json).' } else { 'cannot be pushed live. ' + $rec.PushNotes })))
+    foreach ($c in @(ConvertTo-PiArray (Get-PiProp $test 'Checks'))) { $L.Add(('  - {0}: {1}{2}' -f $c.Name, $(if ($c.Ok) { 'yes' } else { 'PROBLEM' }), $(if ($c.Detail -and -not $c.Ok) { ' (' + $c.Detail + ')' } else { '' }))) }
+    $L.Add(''); $L.Add('What was installed (and is still here):')
+    foreach ($i in @(Get-PiCreated -RunRoot $RunRoot -Attempt $succeeded)) { if (-not (Get-PiProp $i 'Removed' $false)) { $L.Add('  - ' + (Get-PiCreatedText $i)) } }
+    $L.Add(''); $L.Add('To remove everything this run installed, run this command:'); $L.Add('  ' + $undoCmd)
+    if ($reminders.Count -gt 0) { $L.Add(''); $L.Add('Remember:'); foreach ($x in $reminders) { $L.Add('  - ' + $x) } }
+    $L.Add(''); $L.Add($(if ($rec.Pushable) { 'Other PCs: this install can be copied to other PCs.' } else { 'Other PCs: this install cannot be pushed to other PCs from here. ' + $rec.PushNotes }))
     $L.Add(('Run folder: {0}' -f $RunRoot))
     [IO.File]::WriteAllText((Join-Path $RunRoot 'report.txt'), (($L.ToArray() -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding $false))
 
-    # Trello job card text: no passwords, no internal paths beyond the run folder
+    # Trello job card text: short, no passwords
     $J = New-Object Collections.Generic.List[string]
     $J.Add(('Printer installed on {0}' -f $pcName))
-    $J.Add(('Printer: {0}{1}' -f $printerText, $(if ($addr) { ' (' + $addr + ')' } else { '' })))
-    $J.Add(('Method: {0}{1}' -f $printMethod, $(if ($scanMethod) { ' + scan: ' + $scanMethod } else { '' })))
-    $J.Add(('Queue: {0}' -f $queue))
-    $J.Add(('Result: installed; test page {0}{1}' -f $testPage, $(if ($null -ne $scannerListed) { '; scanner ' + $(if ($scannerListed) { 'listed' } else { 'NOT listed' }) } else { '' })))
+    $J.Add(('Printer: {0}' -f $printerText))
+    $J.Add(('Name in Windows: {0}' -f $queue))
+    $J.Add(('Installed with: {0}{1}' -f $printWords, $(if ($scanWords) { '; scanner: ' + $scanWords } else { '' })))
+    $tp = 'test page printed'; if ($testPage -eq 'Failed') { $tp = 'test page did NOT print' } elseif ($testPage -ne 'Printed') { $tp = 'no test page' }
+    $J.Add(('Result: {0}{1}' -f $tp, $(if ($null -ne $scannerListed) { '; scanner ' + $(if ($scannerListed) { 'found' } else { 'NOT found' }) } else { '' })))
     if ($conn -eq 'Network' -and $addr) { $J.Add(('To do: reserve {0} in the router.' -f $addr)) }
-    $J.Add(('Run folder: {0}' -f $RunRoot))
     [IO.File]::WriteAllText((Join-Path $RunRoot 'jobcard.txt'), (($J.ToArray() -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding $false))
 
-    Write-PiLog ('Report: ' + (Join-Path $RunRoot 'report.txt')) -Show
-    Exit-Pi -Code Ok -Message 'Report written.'
+    Write-PiLog ('The report is saved here: ' + (Join-Path $RunRoot 'report.txt')) -Show
+    Exit-Pi -Code Ok -Message 'Done.'
 } catch {
-    Exit-Pi -Code Error -Message ('9-Report failed: ' + $_.Exception.Message)
+    Write-PiLog ('9-Report failed: ' + $_.Exception.Message) -Level Error
+    Exit-Pi -Code Error -Message 'The report could not be written. The details are in the log file in the run folder.'
 }

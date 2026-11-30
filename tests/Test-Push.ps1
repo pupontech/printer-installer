@@ -102,13 +102,13 @@ function New-FakeNet {
             if ($a.CheckOnly) {
                 [void]$f.Calls.Add('RunCheck:' + $ad); [void]$f.Checks.Add($ad)
                 $c = 0; if ($CheckExit.ContainsKey($ad)) { $c = [int]$CheckExit[$ad] }
-                if ($c -eq 6) { return [pscustomobject]@{ ExitCode = 6; Lines = @('Recipe: brother', 'This recipe does not fit this PC:', '  - this PC is ARM64; the recipe is for x64', 'Needs its own run (nothing was changed).') } }
-                return [pscustomobject]@{ ExitCode = $c; Lines = @('The recipe fits this PC.') }
+                if ($c -eq 6) { return [pscustomobject]@{ ExitCode = 6; Lines = @('Printer: Brother X', 'This install cannot be used on this PC as it is:', '  - This PC is ARM64, but this install is made for x64.', 'This PC needs its own run of the installer. Nothing was changed.') } }
+                return [pscustomobject]@{ ExitCode = $c; Lines = @('This install fits this PC.') }
             }
             [void]$f.Calls.Add('RunApply:' + $ad + ':answer=' + $a.Answer); [void]$f.Applies.Add([pscustomobject]@{ Address = $ad; Answer = [string]$a.Answer })
             $c = 0; if ($ApplyExit.ContainsKey($ad)) { $c = [int]$ApplyExit[$ad] }
-            $lines = @('Recipe applied.', ('Run folder (Undo.ps1 -RunRoot works here): C:\ProgramData\RIT-PrinterInstaller\Runs\PC-' + $ad + '-applied-20261130-120000'))
-            if ($c -ne 0) { $lines = @('Stopped.', 'Recipe failed: AddDriver: access denied (fake)') }
+            $lines = @('The printer is installed.', ('Install log folder (needed to undo this install later): C:\ProgramData\RIT-PrinterInstaller\Runs\PC-' + $ad + '-applied-20261130-120000'))
+            if ($c -ne 0) { $lines = @('Stopped.', 'The printer could not be installed. access denied (fake)') }
             return [pscustomobject]@{ ExitCode = $c; Lines = @($lines) }
         }.GetNewClosure())
     return $f
@@ -170,7 +170,7 @@ try {
     $rdBad = New-FixtureRecipe 'badhash'
     [IO.File]::WriteAllText((Join-Path $rdBad 'package\brother\x64\BR.CAT'), 'tampered')
     $v = Test-PiRecipeFolder -RecipeDir $rdBad
-    Check ((-not $v.Ok) -and ($v.Problems -join ' ') -match 'sha256') 'changed package file is caught'
+    Check ((-not $v.Ok) -and ($v.Problems -join ' ') -match 'changed since it was recorded') 'changed package file is caught'
     $rdMiss = New-FixtureRecipe 'missingfile'
     Remove-Item -LiteralPath (Join-Path $rdMiss 'package\brother\x64\BR.INF')
     $v = Test-PiRecipeFolder -RecipeDir $rdMiss
@@ -212,7 +212,8 @@ try {
     Check ($st['10.0.0.52'] -eq 'Unreachable') 'nothing open -> Unreachable'
     Check ($st['10.0.0.53'] -eq 'WinRmOff') '445 open but 5985 closed -> WinRmOff'
     Check ($st['10.0.0.54'] -eq 'WinRmOff') '5985 open but WSMan silent -> WinRmOff'
-    Check ($r.Text -match 'READY' -and $r.Text -match 'not reachable' -and $r.Text -match 'WinRM off - run Enable-PushAcceptance there') 'list shows READY / not reachable / WinRM off - run Enable-PushAcceptance there'
+    Check ($r.Text -match 'READY' -and $r.Text -match 'not reachable' -and $r.Text -match 'remote access is off - run Enable-PushAcceptance on that PC') 'list shows READY / not reachable / remote access is off - run Enable-PushAcceptance on that PC'
+    Check ($r.Text -cnotmatch 'WinRmOff|Unreachable|DoesNotFit|sha256|Apply-Recipe') 'push list and messages hold no status enum values or internal names'
     $net = New-FakeNet -Reach @{ '10.0.0.52' = 'Closed' }
     $r = Invoke-Pushed -Net $net -RecipeDir $rdOk -Targets @('10.0.0.52')
     Check ($r.Res.ExitName -eq 'NeedsInput') 'no READY PC -> NeedsInput'
@@ -412,7 +413,7 @@ try {
     $res = Invoke-ChildPs (Join-Path $eng 'Export-Kit.ps1') @('-RecipeDir', ('"' + $rdUsb + '"'), '-OutDir', ('"' + $kitUsb + '"'))
     Check ($res.Code -eq 0) 'a recipe that cannot be pushed live still exports a kit'
     $rm2 = [IO.File]::ReadAllText((Join-Path $kitUsb 'README.txt'))
-    Check ($rm2 -match 'USB cable' -and $rm2 -match 'OWN WINDOW' -and $rm2 -match 'YOU WILL BE ASKED') 'README of a USB/interactive kit says what the person will be asked to do'
+    Check ($rm2 -match 'USB cable' -and $rm2 -match 'own window' -and $rm2 -match 'You will be asked') 'README of a USB/interactive kit says what the person will be asked to do'
 
     # =========================================================================================
     Section 'Enable-PushAcceptance launcher'

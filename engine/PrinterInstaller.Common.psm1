@@ -244,6 +244,69 @@ function Test-PiTcpPort {
     finally { if ($client) { $client.Close() } }
 }
 
+# ---- Plain-English text for the console (CONTRACTS.md "Console text") -------------------------------------
+# Internal names (option ids, Method values, Connection values) never reach the console: these turn them into
+# words. The run log may keep the internal names.
+
+function Get-PiVendorName {
+    # 'hp' -> 'HP', 'brother' -> 'Brother'; unknown -> the text with a capital first letter.
+    param([string]$Vendor)
+    switch -Regex ($Vendor) {
+        '^(?i)hp$' { return 'HP' }
+        '^(?i)brother$' { return 'Brother' }
+        '^(?i)canon$' { return 'Canon' }
+        '^(?i)epson$' { return 'Epson' }
+        '^(?i)kyocera$' { return 'Kyocera' }
+        '^(?i)(other)?$' { return '' }
+    }
+    return ($Vendor.Substring(0, 1).ToUpperInvariant() + $Vendor.Substring(1))
+}
+
+function Get-PiPrinterText {
+    # "Brother QL-700 on USB" / "Brother MFC-L2750DW on the network at 10.0.0.50" / "... shared from \\srv\Office".
+    # $Printer: any object with Vendor (or Manufacturer), Model, Connection, Address, SharePath (plan.Printer, device.json).
+    param($Printer)
+    $maker = [string](Get-PiProp $Printer 'Manufacturer' '')
+    if (-not $maker) { $maker = Get-PiVendorName ([string](Get-PiProp $Printer 'Vendor' '')) }
+    $model = [string](Get-PiProp $Printer 'Model' '')
+    $name = (@($maker, $model) | Where-Object { $_ }) -join ' '
+    if (-not $name) { $name = 'The printer' }
+    switch ([string](Get-PiProp $Printer 'Connection' '')) {
+        'Network' { $a = [string](Get-PiProp $Printer 'Address' ''); if ($a) { return ('{0} on the network at {1}' -f $name, $a) }; return ($name + ' on the network') }
+        'Usb' { return ($name + ' on USB') }
+        'Shared' { $s = [string](Get-PiProp $Printer 'SharePath' ''); if ($s) { return ('{0} shared from {1}' -f $name, $s) }; return ($name + ' (shared printer)') }
+    }
+    return $name
+}
+
+function Get-PiMethodText {
+    # How a printer or scanner gets installed, in words. -Source Handoff adds that the file is downloaded by hand.
+    param([string]$Method, [string]$Source = '')
+    $t = switch ($Method) {
+        'SharedQueue' { 'connect to the printer shared from the print server' }
+        'VendorDriverOnly' { "the manufacturer's driver for this model" }
+        'VendorUniversal' { "the manufacturer's universal driver" }
+        'Ipp' { "Windows' built-in driverless printing (IPP)" }
+        'WindowsUpdate' { 'a driver from Windows Update' }
+        'BuiltIn' { 'a driver that comes with Windows' }
+        'VendorScanDriver' { "the manufacturer's scan driver" }
+        'DriverlessScan' { "Windows' built-in driverless scanning" }
+        'VendorSuite' { "the manufacturer's full software package" }
+        'StoreApp' { "the manufacturer's app from the Microsoft Store" }
+        default { 'the selected method' }
+    }
+    if ($Source -eq 'Handoff') { $t += ' (you download it from their website)' }
+    return $t
+}
+
+function Get-PiOptionText {
+    # An option object (options.json / plan.json Options) in words; the id is never shown.
+    param($Option)
+    if ($null -eq $Option) { return 'nothing' }
+    return (Get-PiMethodText -Method ([string](Get-PiProp $Option 'Method' '')) -Source ([string](Get-PiProp $Option 'Source' '')))
+}
+
+Export-ModuleMember -Function Get-PiVendorName, Get-PiPrinterText, Get-PiMethodText, Get-PiOptionText
 Export-ModuleMember -Function Get-PiToolRoot, Get-PiVersion, Get-PiExitCode, Initialize-PiRun, Write-PiLog, Exit-Pi,
     Read-PiJson, Write-PiJson, ConvertTo-PiArray, Get-PiProp, Read-PiAnswer, Get-PiPolicy, Add-PiCreated, Get-PiCreated,
     Test-PiIsAdmin, Get-PiSignedInUser, Test-PiAllowedUrl, Get-PiSignerName, Test-PiVendorSignature, Test-PiTcpPort

@@ -325,7 +325,7 @@ Check ($ch.Count -eq 2 -and $ch[0].Send -ceq '1' -and $ch[0].Label -ceq 'Brother
 $ch = @(Get-GuiChoices -Lines @('  1. HP LaserJet Pro   (shared, \\srv01\front desk)', '  2. Canon MF445   (USB, not plugged in yet)') -Pattern $pat)
 Check ($ch.Count -eq 2 -and $ch[0].Detail -ceq 'shared, \\srv01\front desk' -and $ch[1].Detail -ceq 'USB, not plugged in yet') 'Choices: a shared path with backslashes and "not plugged in yet" survive intact'
 $ten = @(); for ($k = 1; $k -le 10; $k++) { $ten += ('{0,3}. Printer number {0}   (network, 10.0.0.{1})' -f $k, (100 + $k)) }
-$ch = @(Get-GuiChoices -Lines (@('=== Step 1: Find', 'old   9. Stale (network, 1.1.1.1)', '=== Step 2: Find', 'Printers found:') + $ten + @('', 'Type a number')) -Pattern $pat -FromLines 40)
+$ch = @(Get-GuiChoices -Lines (@('Step 1 - Find the printer', 'old   9. Stale (network, 1.1.1.1)', 'Step 2 - Find the printer', 'Printers found:') + $ten + @('', 'Type a number')) -Pattern $pat -FromLines 40)
 Check ($ch.Count -eq 10 -and $ch[9].Send -ceq '10' -and $ch[9].Label -ceq 'Printer number 10') 'Choices: ten printers; lines before the step started are ignored'
 $ch = @(Get-GuiChoices -Lines @('Printers found:', 'junk (not a printer line', 'random text', '  1.   (USB)', 'Type the number') -Pattern $pat)
 Check ($ch.Count -eq 0) 'Choices: junk lines give no boxes'
@@ -335,6 +335,49 @@ Check ($ch.Count -eq 1 -and $ch[0].Label -ceq 'New one') 'Choices: only the last
 $pgroups = [regex]::new($pat).GetGroupNames()
 Check (($pgroups -contains 'send') -and ($pgroups -contains 'label') -and ($pgroups -contains 'detail')) 'PickPrinter Choices pattern has the named groups send, label, detail'
 Check ((Get-Content -LiteralPath (Join-Path $ToolRoot 'engine\1-Find.ps1') -Raw).Contains([string]$byId['PickPrinter'].Needles[0])) 'PickPrinter needle is still verbatim in 1-Find.ps1'
+
+Write-Host 'E1c. Links: a page or folder the tool printed becomes a button that opens it'
+$mdLinks = $byId['ManualDownload'].Links
+$linkDir = Join-Path $work 'save here (1)'
+$null = New-Item -ItemType Directory -Path $linkDir -Force
+$ml = @('Step 5 - Get the driver', '  Download page: https://support.brother.com/g/b/downloadtop.aspx?c=us', ('  Save the file in: ' + $linkDir), 'Put the downloaded file in the folder shown above')
+$lk = @(Get-GuiLinks -Lines $ml -Links $mdLinks)
+Check ($lk.Count -eq 2 -and $lk[0].Kind -ceq 'Url' -and $lk[0].Text -ceq 'Open the download page' -and $lk[0].Target -ceq 'https://support.brother.com/g/b/downloadtop.aspx?c=us' -and $lk[1].Kind -ceq 'Folder' -and $lk[1].Text -ceq 'Open the folder' -and $lk[1].Target -ceq $linkDir) 'Links: the download page and the folder lines become two buttons'
+Check (@(Get-GuiLinks -Lines @('  Download page: http://insecure.example.com/x') -Links $mdLinks).Count -eq 0) 'Links: an http:// address is refused'
+Check (@(Get-GuiLinks -Lines @('  Download page: javascript:alert(1)', '  Download page: file:///C:/Windows', '  Download page: ftp://x.example.com/') -Links $mdLinks).Count -eq 0) 'Links: other schemes are refused'
+Check (@(Get-GuiLinks -Lines @('  Download page: https://x.example.com/"quote') -Links $mdLinks).Count -eq 0) 'Links: an address with a quote in it is refused'
+Check (@(Get-GuiLinks -Lines @('  Save the file in: ' + (Join-Path $work 'no such folder')) -Links $mdLinks).Count -eq 0) 'Links: a folder that does not exist is refused'
+Check (@(Get-GuiLinks -Lines @('nothing here', 'Download pages are online') -Links $mdLinks).Count -eq 0 -and @(Get-GuiLinks -Lines @() -Links $mdLinks).Count -eq 0 -and @(Get-GuiLinks -Lines $ml -Links $null).Count -eq 0) 'Links: no matching line, no lines or no spec means no buttons'
+Check (@(Get-GuiLinks -Lines @('Step 4 - Choose', '  Download page: https://a.example.com/', 'Step 5 - Get', 'nothing') -Links $mdLinks).Count -eq 0) 'Links: lines from an earlier step are ignored'
+Check (@(Get-GuiLinks -Lines @('  Download page: https://a.example.com/', '  Download page: https://a.example.com/') -Links $mdLinks).Count -eq 1) 'Links: the same address printed twice is one button'
+Check (@(Get-GuiLinks -Lines @('  Download page: https://a.example.com/') -Links @([pscustomobject]@{ Text = 'x'; Kind = 'Url'; Pattern = '((' })).Count -eq 0) 'Links: an invalid pattern gives no buttons (no error)'
+$ap = @(Get-GuiLinks -Lines $ml -Links $byId['ApprovePlan'].Links)
+Check ($ap.Count -eq 1 -and $ap[0].Kind -ceq 'Url') 'Links: ApprovePlan offers the download page only'
+Check ((Test-GuiLinkTarget 'Url' 'https://a.example.com/x?y=1') -and -not (Test-GuiLinkTarget 'Url' 'https://a b') -and -not (Test-GuiLinkTarget 'Folder' $linkDir.Replace('save here', 'nope')) -and (Test-GuiLinkTarget 'Folder' $linkDir) -and -not (Test-GuiLinkTarget 'Other' $linkDir)) 'Links: Test-GuiLinkTarget accepts only https addresses and existing folders'
+$global:LinkRec = @()
+Set-GuiLinkLauncher { param($f, $a) $global:LinkRec += ($f + '|' + $a) }
+$ok1 = Open-GuiLink $lk[0]; $ok2 = Open-GuiLink $lk[1]
+$ok3 = Open-GuiLink ([pscustomobject]@{ Kind = 'Url'; Target = 'http://x.example.com' }); $ok4 = Open-GuiLink ([pscustomobject]@{ Kind = 'Folder'; Target = (Join-Path $work 'gone') })
+Set-GuiLinkLauncher $null
+Check ($ok1 -and $ok2 -and -not $ok3 -and -not $ok4 -and $global:LinkRec.Count -eq 2) 'Links: a bad link is never launched (the check is repeated at click time)'
+Check ($global:LinkRec[0] -ceq 'explorer.exe|"https://support.brother.com/g/b/downloadtop.aspx?c=us"' -and $global:LinkRec[1] -ceq ('explorer.exe|"' + $linkDir + '"')) 'Links: explorer.exe is the launcher, with the quoted target (so the page opens in the normal, not elevated, browser)'
+$coreSrc = [IO.File]::ReadAllText((Join-Path $gui 'Gui.Core.psm1'))
+Check ($coreSrc -notmatch 'Start-Process\s+-FilePath\s+\$(Target|Link|url)' -and $coreSrc -match "Start-Process -FilePath 'explorer.exe'") 'Links: the only launcher in the kit is explorer.exe (never Start-Process on the address itself)'
+
+Write-Host 'E1d. Answers are shown once; the console font is larger'
+$fakeChild = [pscustomobject]@{ Tail = ''; ErrTail = ''; PendingLines = (New-Object System.Collections.ArrayList); LastOutputUtc = (Get-Date).ToUniversalTime(); EchoPending = ''; LastSent = '' }
+& (Get-Module Gui.Core) { param($c) $c.EchoPending = 'y'; Add-GuiChildText -Child $c -Text "y`nDriver installed.`n" -IsError $false } $fakeChild
+Check (@($fakeChild.PendingLines.ToArray()) -join '|' -ceq 'Driver installed.') 'the console echo of an answer ("y") is not shown a second time'
+& (Get-Module Gui.Core) { param($c) $c.EchoPending = 'y'; Add-GuiChildText -Child $c -Text "Other line`ny`n" -IsError $false } $fakeChild
+Check ((@($fakeChild.PendingLines.ToArray()) -join '|') -ceq 'Driver installed.|Other line|y') 'only the first line after an answer can be taken for its echo'
+$xaml = [IO.File]::ReadAllText((Join-Path $gui 'MainWindow.xaml'))
+$fs = [regex]::Match($xaml, 'x:Name="ConsoleBox"[^>]*FontSize="(\d+(\.\d+)?)"').Groups[1].Value
+Check ($fs -and [double]$fs -ge 14) ('the console font is 14 or larger (it is ' + $fs + ')')
+Check ($xaml -match 'x:Name="ConsoleBox"[^>]*TextWrapping="Wrap"' -and $xaml -match 'x:Name="ConsoleBox"[^>]*HorizontalScrollBarVisibility="Disabled"') 'the console wraps long lines (no sideways scrolling)'
+$guiSrc = [IO.File]::ReadAllText((Join-Path $gui 'Start-Gui.ps1'))
+Check ($guiSrc -match 'ConsoleBox.FontSize = \$\(if \(\$short\) \{ 13 \} else \{ 14 \}\)' -and $guiSrc -match 'GridLength \$\(if \(\$short\) \{ 1[2-9]\d \} else \{ 2\d\d \}\)') 'on a short screen the font is 13 and the console keeps 120 units or more, otherwise 14 and 220'
+Check ($guiSrc -match 'FontFamily = .Consolas.; \$d\.FontSize = 14') 'the dialog detail text is 14 too'
+Check ($guiSrc -notmatch "'\[GUI\] '" -and $guiSrc -notmatch "=== Step" -and $coreSrc -notmatch "GUI sent answer") 'the kit no longer prints [GUI] prefixes, === banners or "[GUI sent answer]"'
 
 if ($isAdmin) { Write-Host 'E2. Window runs against stub engine - SKIPPED: run this test from a window that is NOT elevated (the test hooks refuse to work elevated).' -ForegroundColor Yellow }
 else {
@@ -380,6 +423,8 @@ $stubRoot = Join-Path $work 'stubtool'
 $null = New-Item -ItemType Directory -Path (Join-Path $stubRoot 'gui') -Force
 foreach ($f in @(Get-ChildItem -LiteralPath $gui -File)) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $stubRoot 'gui') -Force }
 Copy-Item -LiteralPath (Join-Path $ToolRoot 'VERSION') -Destination $stubRoot -Force
+$null = New-Item -ItemType Directory -Path (Join-Path $stubRoot 'engine') -Force
+Copy-Item -LiteralPath (Join-Path $ToolRoot 'engine\PrinterInstaller.Common.psm1') -Destination (Join-Path $stubRoot 'engine') -Force
 $allScripts = @($catalog.Steps | ForEach-Object { $_.Calls } | ForEach-Object { [string]$_.Script } | Select-Object -Unique)
 foreach ($sc in $allScripts) {
     $dest = Join-Path $stubRoot $sc
@@ -435,15 +480,23 @@ function Invoke-Stub {
     $ansFile = Join-Path $work ('answers-' + $n + '.json')
     ($Answers | ConvertTo-Json -Depth 6) | Set-Content -LiteralPath $ansFile -Encoding ASCII
     $result = Join-Path $work ('result-' + $n + '.json')
-    $env:SCRIPTGUI_TEST = '1'; $env:SCRIPTGUI_TEST_ANSWERS = $ansFile; $env:PI_STUB_CFG = $cfgFile
+    $linkLog = Join-Path $work ('links-' + $n + '.log')
+    $env:SCRIPTGUI_TEST = '1'; $env:SCRIPTGUI_TEST_ANSWERS = $ansFile; $env:PI_STUB_CFG = $cfgFile; $env:SCRIPTGUI_TEST_LINKLOG = $linkLog
     try { & $psExe -NoProfile -STA -ExecutionPolicy Bypass -File $stubStart -AutoStart -Mode $ModeName -ResultPath $result -RunRootBase $runs -AllowNotElevated | Out-Null }
-    finally { $env:SCRIPTGUI_TEST = $null; $env:SCRIPTGUI_TEST_ANSWERS = $null; $env:PI_STUB_CFG = $null }
+    finally { $env:SCRIPTGUI_TEST = $null; $env:SCRIPTGUI_TEST_ANSWERS = $null; $env:PI_STUB_CFG = $null; $env:SCRIPTGUI_TEST_LINKLOG = $null }
     $lines = @()
     if (Test-Path -LiteralPath $log) { $lines = @(Get-Content -LiteralPath $log) }
     $res = $null
     if (Test-Path -LiteralPath $result) { $res = [IO.File]::ReadAllText($result) | ConvertFrom-Json }
     return [pscustomobject]@{
-        Result = $res; Calls = @($lines | Where-Object { $_ -notlike 'ANSWER|*' }); Answers = @($lines | Where-Object { $_ -like 'ANSWER|*' }); RunBase = $runs }
+        Result = $res; Links = @($(if (Test-Path -LiteralPath $linkLog) { Get-Content -LiteralPath $linkLog } else { @() })); Calls = @($lines | Where-Object { $_ -notlike 'ANSWER|*' }); Answers = @($lines | Where-Object { $_ -like 'ANSWER|*' }); RunBase = $runs }
+}
+function Get-ScreenText {
+    # What the window showed in its console (its own log file), without the log-only lines.
+    param($R)
+    $f = Join-Path ([string]$R.Result.RunRoot) 'gui-console.log'
+    if (-not (Test-Path -LiteralPath $f)) { return @() }
+    return @(Get-Content -LiteralPath $f | Where-Object { $_ -notlike '(command:*' -and $_ -notlike '(sent to the tool:*' -and $_ -ne '' } | Where-Object { $_ -notmatch '^(PLAN|  Printer |  Queue name )' })
 }
 function Get-StepText { param($R, [string]$Id) return [string](Get-GuiProp (Get-GuiProp $R.Result 'Steps' $null) $Id '(none)') }
 function Get-ItemValue { param($R, [string]$Label) foreach ($x in @(ConvertTo-GuiItems (Get-GuiProp $R.Result 'ResultItems' $null))) { if ([string]$x.Label -eq $Label) { return [string]$x.Value } }; return $null }
@@ -466,7 +519,7 @@ function Get-BatCalls {
         if (-not $m.Success) { continue }
         $sc = $m.Groups[1].Value
         if ($Kind -eq 'plan' -and $sc -eq 'Install-WithFallback.ps1') { break }
-        $rest = $m.Groups[2].Value.Replace('%RUN%', '<RUN>').Replace('%FINDARGS%', $(if ($Target) { '-Target ' + $Target } else { '' })).Replace('%PKGARG%', $(if ($Pkg) { '-PackagePath ' + $Pkg } else { '' }))
+        $rest = $m.Groups[2].Value.Replace('%RUN%', '<RUN>').Replace('%FINDARGS%', $(if ($Target) { '-Target ' + $Target } else { '' })).Replace('%PKGARG%', $(if ($Pkg) { '-PackagePath ' + $Pkg } else { '' })).Replace('%DECIDEARGS%', $(if ($Kind -eq 'plan') { '' } else { '-Brief' }))
         $rest = ($rest.Replace('"', '') -replace '\s+', ' ').Trim()
         $out += ($sc + '|' + $rest)
     }
@@ -489,12 +542,20 @@ Check ($null -ne $r.Result -and -not $r.Result.Stopped -and $r.Result.FinalStatu
 Check ((@($r.Answers) -join ',') -ceq ('ANSWER|ApprovePlan|y')) 'Install: the Install button sent y to the script'
 Check ((Get-StepText $r '5-8') -like 'done*' -and (Get-StepText $r '9') -like 'done*') 'Install: the install and report steps are done'
 Check ((Get-ItemValue $r 'Outcome') -like 'Installed*') 'Install: the finish panel says Installed'
-Check ((Get-ItemValue $r 'Queue name') -ceq 'Brother MFC-L2750DW (10.0.0.50)') 'Install: the plan card shows the queue name'
-Check ((Get-ItemValue $r 'Print method') -like 'VendorDriverOnly*driver-only package*') 'Install: the plan card shows the print method and why'
-Check ((Get-ItemValue $r 'Scan method') -like 'DriverlessScan*scan over the network*') 'Install: the plan card shows the scan method and why'
-Check ((Get-ItemValue $r 'Fallbacks') -ceq 'print ipp') 'Install: the plan card shows the fallbacks'
-Check ((Get-ItemValue $r 'Test page') -ceq 'Printed' -and (Get-ItemValue $r 'Scanner listed') -ceq 'yes') 'Install: test page and scanner are on the finish panel'
-Check ((Get-ItemValue $r 'Report') -like '*report.txt' -and (Get-ItemValue $r 'Job card text') -like '*jobcard.txt' -and (Get-ItemValue $r 'Recipe folder') -like '*\recipe' -and (Get-ItemValue $r 'Plan') -like '*plan.json') 'Install: report, job card, recipe folder and plan are listed as files that exist'
+Check ((Get-ItemValue $r 'Name on this PC') -ceq 'Brother MFC-L2750DW (10.0.0.50)') 'Install: the plan card shows the printer name on this PC'
+Check ((Get-ItemValue $r 'Printer') -ceq 'Brother MFC-L2750DW on the network at 10.0.0.50') 'Install: the plan card names the printer in words'
+Check ((Get-ItemValue $r 'How it prints') -ceq "the manufacturer's driver for this model") 'Install: the plan card says how it prints, in words'
+Check ((Get-ItemValue $r 'How it scans') -ceq "Windows' built-in driverless scanning") 'Install: the plan card says how it scans, in words'
+Check ((Get-ItemValue $r 'If that fails') -ceq "Windows' built-in driverless printing (IPP)") 'Install: the plan card says what is tried if that fails, in words'
+Check ((Get-ItemValue $r 'Test page') -ceq 'printed' -and (Get-ItemValue $r 'Scanner') -ceq 'Windows lists it') 'Install: test page and scanner are on the finish panel, in words'
+Check ((Get-ItemValue $r 'Report') -like '*report.txt' -and (Get-ItemValue $r 'Text for the job card') -like '*jobcard.txt' -and (Get-ItemValue $r 'Saved install (for other PCs)') -like '*\recipe' -and (Get-ItemValue $r 'The plan') -like '*plan.json') 'Install: report, job card text, saved install, plan and log are listed as files that exist'
+Check ((Get-ItemValue $r 'To undo') -like '*Undo a run*' -and $null -eq (Get-ItemValue $r 'Result')) 'Install: undo is explained in words (no command line, no result.json row)'
+$scr = Get-ScreenText $r
+Check ($scr.Count -gt 5) 'Install: the window wrote its console lines to the log file'
+Check (@($scr | Where-Object { $_ -match '\[GUI|^===|ended with exit code|VendorDriverOnly|DriverlessScan|Handoff|ManualDownload|brother-[a-z]+-|\(Done\)|^y$' }).Count -eq 0) 'Install: no option ids, method/kind names, banners, exit-code talk or bare answers on screen'
+Check (@($scr | Where-Object { $_ -match '^Step 1 - Find the printer$' }).Count -eq 1 -and @($scr | Where-Object { $_ -like 'Step 4 done: The plan is ready.' }).Count -eq 1) 'Install: a short heading per step and a plain "Step 4 done: The plan is ready." line'
+Check (@($scr | Where-Object { $_ -like 'You chose: Install.' }).Count -eq 1) 'Install: the answer is shown once, in words ("You chose: Install.")'
+Check (@($r.Result.ResultItems | Where-Object { [string]$_.Value -cmatch 'VendorDriverOnly|DriverlessScan|\bIpp\b|brother-[a-z]+-' }).Count -eq 0) 'Install: the finish panel has no method names or option ids'
 Check ((Get-ItemValue $r 'Reminder') -like 'Reserve 10.0.0.50*') 'Install: the router reminder is shown'
 Check ($null -ne $r.Result -and (Get-GuiProp $r.Result.Answers 'NoTestPage' $true) -eq $false -and (Get-GuiProp $r.Result.Answers 'PrintOnly' $true) -eq $false) 'Install: the tick boxes that change the PC default to off'
 
@@ -506,7 +567,7 @@ $r = Invoke-Stub 'Plan' @{ FindOptions = @{ Value = 'accept'; Texts = @{ Target 
 Test-Calls $r.Calls (Get-BatCalls 'plan' '10.0.0.50') 'Plan only: the calls match the console launcher (stages 1 to 4, no install)'
 Check ((Get-StepText $r '5-8') -ceq 'not part of this mode' -and (Get-StepText $r '9') -ceq 'not part of this mode') 'Plan only: the install and report steps are not part of the mode'
 Check ((Get-ItemValue $r 'Outcome') -like 'Plan only*nothing was changed*') 'Plan only: the finish panel says nothing was changed'
-Check ((Get-ItemValue $r 'Print method') -like 'VendorDriverOnly*') 'Plan only: the plan is on the finish panel'
+Check ((Get-ItemValue $r 'How it prints') -like 'the manufacturer*') 'Plan only: the plan is on the finish panel'
 Check ($r.Answers.Count -eq 0) 'Plan only: no approval was asked for (the install script never ran)'
 
 # -- Declined ----------------------------------------------------------------------------------
@@ -530,7 +591,7 @@ Check ($r.Calls.Count -eq 0 -and $null -ne $r.Result -and $r.Result.FinalStatus 
 # -- Options the console launcher does not offer ------------------------------------------------
 $r = Invoke-Stub 'Install' @{ FindOptions = @{ Value = 'accept'; Checks = @{ PrintOnly = $true; NoTestPage = $true }; Texts = @{ Target = '  "usb"  '; PrintServer = 'SRV1' } }; ApprovePlan = @{ Value = '0' } }
 Test-Calls $r.Calls @('1-Find.ps1|-RunRoot <RUN> -Target usb -PrintServer SRV1', '2-Identify.ps1|-RunRoot <RUN> -PrintServer SRV1', '3-Options.ps1|-RunRoot <RUN>',
-    '4-Decide.ps1|-RunRoot <RUN> -PrintOnly', 'Install-WithFallback.ps1|-RunRoot <RUN> -NoTestPage', '9-Report.ps1|-RunRoot <RUN>') 'Install with the tick boxes and a print server: arguments exactly as CONTRACTS.md gives them'
+    '4-Decide.ps1|-RunRoot <RUN> -Brief -PrintOnly', 'Install-WithFallback.ps1|-RunRoot <RUN> -NoTestPage', '9-Report.ps1|-RunRoot <RUN>') 'Install with the tick boxes and a print server: arguments exactly as CONTRACTS.md gives them'
 
 # -- Cancel the first question -----------------------------------------------------------------
 $r = Invoke-Stub 'Install' @{ FindOptions = @{ Value = 'refuse' } }
@@ -552,7 +613,7 @@ $all = @(Get-BatCalls 'install' '10.0.0.50')
 Test-Exit '1-Find.ps1' 4 @($all[0]) 4 $true 'Find exit 4 (NeedsInput)' 'Stopped: no printer*'
 Test-Exit '2-Identify.ps1' 2 @($all[0..1]) 2 $true 'Identify exit 2 (BadInput)'
 Test-Exit '4-Decide.ps1' 4 @($all[0..3]) 4 $true 'Decide exit 4 (no usable print method)' 'Stopped: no usable print method*'
-Test-Exit 'Install-WithFallback.ps1' 5 @($all[0..4]) 5 $true 'Install exit 5 (AllFailed)' 'Every install method failed*'
+Test-Exit 'Install-WithFallback.ps1' 5 @($all[0..4]) 5 $true 'Install exit 5 (AllFailed)' 'Every way of installing failed*'
 Test-Exit 'Install-WithFallback.ps1' 4 @($all[0..4]) 4 $true 'Install exit 4 (NeedsInput)'
 Test-Exit 'Install-WithFallback.ps1' 1 @($all[0..4]) 1 $true 'Install exit 1 (Error)'
 Test-Exit 'Install-WithFallback.ps1' 3 @($all[0..4]) 0 $false 'Install exit 3 (Declined)' 'Not installed*'
@@ -596,6 +657,23 @@ $usbAsks = @(@{ Id = 'ApprovePlan'; Text = (Get-Needle 'ApprovePlan'); ExitMap =
 Test-Prompts 'PlugInUsb and ManualDownload: Done sends an empty line' @{ Asks = $usbAsks } 'Install-WithFallback.ps1' @{ PlugInUsb = @{ Value = '0' }; ManualDownload = @{ Value = '0' } } @('ANSWER|PlugInUsb|', 'ANSWER|ManualDownload|')
 Test-Prompts 'PlugInUsb: Stop sends S' @{ Asks = $usbAsks } 'Install-WithFallback.ps1' @{ PlugInUsb = @{ Value = '1' } } @('ANSWER|PlugInUsb|S')
 Test-Prompts 'ManualDownload: closing sends S' @{ Asks = $usbAsks } 'Install-WithFallback.ps1' @{ PlugInUsb = @{ Value = '0' } } @('ANSWER|PlugInUsb|', 'ANSWER|ManualDownload|S')
+$dlFolder = Join-Path $work 'drop here'
+$null = New-Item -ItemType Directory -Path $dlFolder -Force
+$mdBeh = @{ Asks = @(@{ Id = 'ApprovePlan'; Text = (Get-Needle 'ApprovePlan'); ExitMap = @{ y = 0 }; ExitDefault = 3 }, (Ask 'ManualDownload' '*=0'));
+    Print = @('Getting the driver', '  Download page: https://support.brother.com/g/b/downloadtop.aspx?c=us', ('  Save the file in: ' + $dlFolder)) }
+$b = New-Behaviors; $b['Install-WithFallback.ps1'] = $mdBeh
+$r = Invoke-Stub 'Install' @{ FindOptions = @{ Value = 'accept'; Texts = @{ Target = '10.0.0.50' } }; ApprovePlan = @{ Value = '0' }; ManualDownload = @{ Value = '0'; Clicks = @('Open the download page', 'Open the folder') } } $b
+Check ((@($r.Answers | Where-Object { $_ -like 'ANSWER|ManualDownload|*' }) -join ',') -ceq 'ANSWER|ManualDownload|') 'ManualDownload: clicking the two link buttons does not answer; Done answers once'
+Check ($r.Links.Count -eq 2 -and $r.Links[0] -ceq 'explorer.exe|"https://support.brother.com/g/b/downloadtop.aspx?c=us"' -and $r.Links[1] -ceq ('explorer.exe|"' + $dlFolder + '"')) 'ManualDownload: the buttons start explorer.exe with the quoted page and folder (launcher mocked)'
+$scr = Get-ScreenText $r
+Check (@($scr | Where-Object { $_ -like 'You clicked: Open the download page.' }).Count -eq 1 -and @($scr | Where-Object { $_ -like 'You chose: Done - the file is there.' }).Count -eq 1) 'ManualDownload: the console says what was clicked and chosen, in words'
+$b2 = New-Behaviors; $b2['Install-WithFallback.ps1'] = @{ Asks = $mdBeh.Asks; Print = @('Getting the driver', '  Download page: http://not-secure.example.com/', ('  Save the file in: ' + (Join-Path $work 'no such folder'))) }
+$r = Invoke-Stub 'Install' @{ FindOptions = @{ Value = 'accept'; Texts = @{ Target = '10.0.0.50' } }; ApprovePlan = @{ Value = '0' }; ManualDownload = @{ Value = '0'; Clicks = @('Open the download page', 'Open the folder') } } $b2
+Check ($r.Links.Count -eq 0) 'ManualDownload: an http:// page and a folder that does not exist give no buttons, so nothing is opened'
+$b3 = New-Behaviors
+$b3['Install-WithFallback.ps1'] = @{ Print = @('The plan', '  Download page: https://support.brother.com/g/b/downloadtop.aspx?c=us', '  Save the file in: ' + $dlFolder); Asks = @(@{ Id = 'ApprovePlan'; Text = (Get-Needle 'ApprovePlan'); ExitMap = @{ y = 0 }; ExitDefault = 3 }) }
+$r = Invoke-Stub 'Install' @{ FindOptions = @{ Value = 'accept'; Texts = @{ Target = '10.0.0.50' } }; ApprovePlan = @{ Value = '1'; Clicks = @('Open the download page', 'Open the folder') } } $b3
+Check ($r.Links.Count -eq 1 -and $r.Links[0] -like 'explorer.exe|"https://support.brother.com/*' -and (@($r.Answers) -join ',') -ceq 'ANSWER|ApprovePlan|n') 'ApprovePlan: only the download page button exists; clicking it does not approve (Do not install still sends n)'
 
 # -- Push to other PCs ---------------------------------------------------------------------------
 $runsBase = Join-Path $work 'pushruns'
@@ -612,7 +690,7 @@ Test-Calls $r.Calls @(('Push-Recipe.ps1|-RecipeDir ' + $newRecipe + ' -Scan'), (
 $r = Invoke-Stub 'Push' @{ PushOptions = @{ Value = 'accept'; Texts = @{ RecipeDir = (Join-Path $runsBase 'PC-old') } }; ApprovePush = @{ Value = '0' }; KitOptions = @{ Value = 'accept' } } $null $runsBase
 Test-Calls $r.Calls @(('Push-Recipe.ps1|-RecipeDir ' + (Join-Path $runsBase 'PC-old\recipe') + ' -Scan'), ('Export-Kit.ps1|-RecipeDir ' + (Join-Path $runsBase 'PC-old\recipe'))) 'Push: a typed run folder resolves to its recipe folder; no -OutDir when empty'
 $r = Invoke-Stub 'Push' @{ PushOptions = @{ Value = 'accept' }; ApprovePush = @{ Value = '1' } } $null $runsBase
-Check ((@($r.Answers) -join ',') -ceq 'ANSWER|ApprovePush|n' -and $null -ne $r.Result -and $r.Result.FinalStatus -eq 0 -and (Get-StepText $r 'P1') -like 'done - Not pushed*') 'Push: Do not push sends n and is a quiet stop'
+Check ((@($r.Answers) -join ',') -ceq 'ANSWER|ApprovePush|n' -and $null -ne $r.Result -and $r.Result.FinalStatus -eq 0 -and (Get-StepText $r 'P1') -like 'done - Not copied*') 'Push: Do not push sends n and is a quiet stop'
 $r = Invoke-Stub 'Push' @{ PushOptions = @{ Value = 'accept' } } $null $runsBase
 Check ((@($r.Answers) -join ',') -ceq 'ANSWER|ApprovePush|n') 'Push: closing the approval box sends n'
 $r = Invoke-Stub 'Push' @{ PushOptions = @{ Value = 'refuse' }; KitOptions = @{ Value = 'accept' } } $null $runsBase

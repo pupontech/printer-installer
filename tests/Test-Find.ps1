@@ -152,6 +152,7 @@ Write-Host ('RESULT|' + $r.Kind + '|' + $idx + '|' + $txt)
     $ch = Invoke-Child $find @('-RunRoot', $run, '-Target', '127.0.0.1') ''
     $found = Read-PiJson -Path (Join-Path $run 'found.json')
     Check ($ch.Code -eq 0 -and $null -ne $found -and [int]$found.Selected -eq 0) 'a named IP target goes through with no picker'
+    Check ($ch.Out -notmatch 'Target given|Sources|\[Snmp\]|\[Mdns\]|found.json' -and $ch.Out -match 'Using ') 'console text says what was chosen in words, no sources or file names'
     Check ($ch.Out -notlike '*Printers found:*' -and $ch.Out -notlike ('*' + $pickQ.TrimEnd() + '*')) 'no question was asked for a named target'
 
     $run = Join-Path $tmp 'find-share'

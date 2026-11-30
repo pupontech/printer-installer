@@ -23,9 +23,9 @@ echo   Printer Installer
 echo ============================================================
 echo.
 echo   1  Install a printer
-echo   2  Plan only - shows what would be done, changes nothing
-echo   3  Install from a file you already downloaded
-echo   4  Undo a run
+echo   2  Show the plan only (nothing is changed)
+echo   3  Install from a driver file you already downloaded
+echo   4  Remove (undo) a printer this tool installed
 echo   Q  Quit
 echo.
 set "CHOICE="
@@ -46,15 +46,16 @@ if not defined RUNNAME set "RUNNAME=run"
 set "RUN=%ProgramData%\RIT-PrinterInstaller\Runs\%COMPUTERNAME%-%RUNNAME%"
 mkdir "%RUN%" >nul 2>&1
 echo.
-echo Run folder: %RUN%
+echo Logs and report for this run go in: %RUN%
 exit /b 0
 
 :askprinter
 echo.
-echo Type the printer's IP address or name, or press Enter to search the network.
-echo For a USB printer type: usb      For a shared printer type: \\server\queue
+echo Which printer? Type its IP address or name, or just press Enter to search the network.
+echo   USB printer:     type  usb
+echo   Shared printer:  type its address, for example  \\server\queue
 set "TARGET="
-set /p "TARGET=Printer: "
+set /p "TARGET=Printer (Enter = search): "
 set "TARGET=%TARGET:"=%"
 set "FINDARGS="
 if defined TARGET set "FINDARGS=-Target "%TARGET%""
@@ -76,11 +77,11 @@ goto :go
 set "MODE=install"
 set "PKG="
 echo.
-set /p "PKG=Full path of the downloaded file or folder: "
+set /p "PKG=Where is the downloaded file or folder? Type its full path: "
 set "PKG=%PKG:"=%"
 if not defined PKG goto :menu
 if exist "%PKG%" goto :pkgok
-echo Not found: %PKG%
+echo That file or folder was not found: %PKG%
 pause
 goto :menu
 :pkgok
@@ -103,7 +104,9 @@ set "STAGE=3-Options"
 set "RC=%errorlevel%"
 if not "%RC%"=="0" goto :stopped
 set "STAGE=4-Decide"
-%PSRUN% "%ENG%\4-Decide.ps1" -RunRoot "%RUN%"
+set "DECIDEARGS="
+if not "%MODE%"=="plan" set "DECIDEARGS=-Brief"
+%PSRUN% "%ENG%\4-Decide.ps1" -RunRoot "%RUN%" %DECIDEARGS%
 set "RC=%errorlevel%"
 if not "%RC%"=="0" goto :stopped
 if "%MODE%"=="plan" goto :plandone
@@ -117,47 +120,46 @@ set "RC=%errorlevel%"
 if not "%RC%"=="0" goto :stopped
 echo.
 echo ============================================================
-echo   Done.
-echo   Report     : %RUN%\report.txt
-echo   Job card   : %RUN%\jobcard.txt
-echo   Run folder : %RUN%
+echo   Done. The printer is installed.
+echo   Report   : %RUN%\report.txt
+echo   Job card : %RUN%\jobcard.txt
+echo   Folder   : %RUN%
 echo ============================================================
 goto :end
 
 :plandone
 echo.
 echo ============================================================
-echo   Plan only - nothing was changed on this PC.
-echo   Plan       : %RUN%\plan.json
-echo   Run folder : %RUN%
+echo   That was the plan only. Nothing was changed on this PC.
+echo   Folder : %RUN%
 echo ============================================================
 goto :end
 
 :stopped
 echo.
 if "%RC%"=="3" goto :declined
-echo Stopped at %STAGE%, exit code %RC%.
-echo See the messages above and %RUN%\run.log
+echo It did not finish. Read the messages above.
+echo The details are in the log file in the folder below.
 goto :stoppedend
 :declined
 echo Stopped. Nothing more was done.
 :stoppedend
-echo Run folder : %RUN%
+echo Folder : %RUN%
 goto :end
 
 :undo
 echo.
-echo Recent runs:
+echo Earlier runs on this PC, newest first:
 if exist "%ProgramData%\RIT-PrinterInstaller\Runs" dir /b /ad /o-d "%ProgramData%\RIT-PrinterInstaller\Runs"
 echo.
 set "UNDORUN="
-set /p "UNDORUN=Run folder name or full path (Enter = cancel): "
+set /p "UNDORUN=Type the folder name from the list above, or its full path (Enter = cancel): "
 set "UNDORUN=%UNDORUN:"=%"
 if not defined UNDORUN goto :menu
 set "RUN=%ProgramData%\RIT-PrinterInstaller\Runs\%UNDORUN%"
 if exist "%UNDORUN%\created.json" set "RUN=%UNDORUN%"
 if exist "%RUN%\created.json" goto :undook
-echo No created.json in %RUN% - nothing to undo.
+echo Nothing to remove there: no install was recorded in %RUN%
 goto :end
 :undook
 set "STAGE=Undo"
@@ -165,7 +167,7 @@ set "STAGE=Undo"
 set "RC=%errorlevel%"
 if not "%RC%"=="0" goto :stopped
 echo.
-echo Undo finished. Run folder : %RUN%
+echo Finished. Folder : %RUN%
 goto :end
 
 :end

@@ -469,8 +469,9 @@ $result = Read-PiJson -Path (Join-Path $run 'result.json')
 Check ($null -ne $result -and $result.Ok -eq $true -and $result.Queue -eq $qn -and $result.PrintMethod -eq 'VendorDriverOnly' -and $result.TestPage -eq 'Printed' -and $result.Pushable -eq $true) 'result.json has the contract shape and values'
 Check (@($result.Reminders) -contains 'Reserve 10.0.0.50 in the router (DHCP reservation), so the printer keeps its address.') 'reminder: reserve the IP in the router'
 $rep = [IO.File]::ReadAllText((Join-Path $run 'report.txt')); $job = [IO.File]::ReadAllText((Join-Path $run 'jobcard.txt'))
-Check ($rep -like '*Undo.ps1*-RunRoot*' -and $rep -like '*Queue        : Brother*') 'report.txt names the queue and the undo command'
-Check ($job -like '*PC1*' -and $job -like '*Method: VendorDriverOnly*' -and $job -notmatch '(?i)password') 'jobcard.txt is short and holds PC, printer, method, queue, result'
+Check ($rep -like '*Undo.ps1*-RunRoot*' -and $rep -like '*Printer name in Windows: Brother*' -and $rep -like "*Prints with: the manufacturer's driver for this model*") 'report.txt names the queue, the way it was installed (in words) and the undo command'
+Check ($job -like '*PC1*' -and $job -like "*Installed with: the manufacturer's driver for this model*" -and $job -notmatch '(?i)password' -and @($job -split "`r?`n" | Where-Object { $_ }).Count -le 7) 'jobcard.txt is short and holds PC, printer, way, queue, result'
+Check ($rep -cnotmatch 'VendorDriverOnly|VendorScanDriver|net-inf|net-scan-inf|PrinterDriver|DriverStore|oem\d+\.inf' -and $job -cnotmatch 'VendorDriverOnly|net-inf|Method:') 'report.txt and jobcard.txt hold no method names, option ids or item kinds'
 Check (Test-Path (Join-Path $run 'recipe\recipe.json')) '9-Report writes the recipe'
 
 # ---------------------------------------------------------------------------------------------
@@ -483,8 +484,36 @@ Add-Member -InputObject $p2.Options[5].Package -NotePropertyName SupportUrl -Not
 Write-PiJson -Path (Join-Path $run 'plan.json') -Object $p2
 $ch = Invoke-Child (Join-Path $eng '5-Get.ps1') @('-RunRoot', $run, '-Attempt', '3') "S`r`n"
 Check ($ch.Code -eq 4) ('URL outside the allowed domains is not downloaded; hand-off prompt, S -> NeedsInput (exit ' + $ch.Code + ')')
-Check ($ch.Out -like '*not on the allowed list*' -and $ch.Out.Contains('Put the downloaded file in the folder shown above, then press Enter (S to stop): ')) 'allowed-list warning and the exact ManualDownload prompt were printed'
+Check ($ch.Out -like '*not one this tool trusts*' -and $ch.Out -like '*has to be downloaded by hand*' -and $ch.Out.Contains('Put the downloaded file in the folder shown above, then press Enter (S to stop): ')) 'untrusted-address note, plain hand-off text and the exact ManualDownload prompt were printed'
+Check ($ch.Out -match '(?m)^  Save the file in: \S.*package\\attempt-3\\' -and $ch.Out -notmatch '(?m)^  Download page: ') 'hand-off prints "  Save the file in: <folder>" and no Download page line when there is no address'
+Check ($ch.Out -cnotmatch 'attempt 3|universal-exe|Handoff|VendorUniversal|Vendor page' ) 'hand-off text has no option id, enum value or attempt counter'
 Check (@(Get-ChildItem -LiteralPath (Join-Path $run 'package') -Recurse -File -ErrorAction SilentlyContinue).Count -eq 0) 'nothing was downloaded from the blocked address'
+# hand-off helper: exact link lines, page opened through explorer.exe (command layer), never Start-Process on the URL
+$script:Opened = @()
+Clear-PiOsOverride
+Set-PiOsOverride -Overrides @{ OpenUrl = { param($a) $script:Opened += [string]$a.Url; return $true } }
+$pageUrl = 'https://support.brother.com/g/b/productsearch.aspx?c=us&lang=en&q=QL-700'
+$o1 = @(Show-PiManualDownload -Vendor 'brother' -Model 'QL-700' -SupportUrl $pageUrl -Folder 'C:\x\package\attempt-0\opt' *>&1)
+$l1 = @($o1 | ForEach-Object { if ($_ -is [Management.Automation.InformationRecord]) { [string]$_.MessageData.Message } else { [string]$_ } })
+Check ($l1 -contains ('  Download page: ' + $pageUrl) -and $l1 -contains '  Save the file in: C:\x\package\attempt-0\opt') 'hand-off prints the exact "  Download page: <url>" and "  Save the file in: <folder>" lines'
+Check ($script:Opened.Count -eq 1 -and $script:Opened[0] -eq $pageUrl -and ($l1 -contains 'The page was opened in your browser.')) 'the page is opened once through the command layer (OpenUrl)'
+Check (($l1 -join ' ') -like "*Brother's driver has to be downloaded by hand*" -and ($l1 -join ' ') -like '*Download the driver for the QL-700 from the page*') 'hand-off text is plain and names the model'
+$script:Opened = @()
+$o2 = @(Show-PiManualDownload -Vendor 'brother' -Model 'QL-700' -SupportUrl 'http://insecure.example.com/x' -Folder 'C:\x' *>&1)
+$l2 = @($o2 | ForEach-Object { if ($_ -is [Management.Automation.InformationRecord]) { [string]$_.MessageData.Message } else { [string]$_ } })
+Check ($script:Opened.Count -eq 0 -and @($l2 | Where-Object { $_ -like '  Download page:*' }).Count -eq 0) 'a non-https address is neither shown as a link nor opened'
+Set-PiOsOverride -Overrides @{ OpenUrl = { param($a) return $false } }
+$o3 = @(Show-PiManualDownload -Vendor 'hp' -Model '' -SupportUrl $pageUrl -Folder 'C:\x' *>&1)
+$l3 = @($o3 | ForEach-Object { if ($_ -is [Management.Automation.InformationRecord]) { [string]$_.MessageData.Message } else { [string]$_ } })
+Check ($l3 -contains 'Open the page from the link above.') 'when the page could not be opened the technician is told to use the link'
+Clear-PiOsOverride
+$recSrc = [IO.File]::ReadAllText((Join-Path $eng 'Recipe.psm1'))
+Check ($recSrc -match 'Start-Process -FilePath ''explorer\.exe'' -ArgumentList \(''"'' \+ \$u \+ ''"''\)') 'the real OpenUrl hands the address to explorer.exe'
+$direct = @()
+foreach ($ff in @(Get-ChildItem -LiteralPath $eng -File | Where-Object { $_.Extension -in '.ps1', '.psm1' })) {
+    foreach ($ln in @([IO.File]::ReadAllLines($ff.FullName) | Where-Object { $_ -match '^\s*[^#]*Start-Process\s+(-FilePath\s+)?\$(support|url|u|SupportUrl|page)\b' })) { $direct += ($ff.Name + ': ' + $ln.Trim()) }
+}
+Check ($direct.Count -eq 0) ('no script starts a web address directly with Start-Process (elevated) ' + ($direct -join ' | '))
 $fake = Join-Path $tmpRoot 'fake-setup.exe'; [IO.File]::WriteAllText($fake, 'MZ this is not a signed program')
 $ch = Invoke-Child (Join-Path $eng '5-Get.ps1') @('-RunRoot', $run, '-Attempt', '3', '-PackagePath', $fake)
 $g = Read-PiJson -Path (Join-Path $run 'get-attempt-3.json')
@@ -523,9 +552,10 @@ foreach ($n in @('5-Get', '6-Install', '7-Configure', '8-Test', 'Undo')) {
     [IO.File]::WriteAllText((Join-Path $stubEng ($n + '.ps1')), $stubText.Replace('@@NAME@@', $n))
 }
 function Run-Loop {
-    param([hashtable]$Config, [string]$StdIn = "y`r`n", [string]$Name, [string]$Pkg = '')
+    param([hashtable]$Config, [string]$StdIn = "y`r`n", [string]$Name, [string]$Pkg = '', [scriptblock]$Mutate = $null)
     $r = New-Run $Name
     Copy-Item (Join-Path $fx 'plan-all.json') (Join-Path $r 'plan.json')
+    if ($null -ne $Mutate) { $pm = Read-PiJson -Path (Join-Path $r 'plan.json'); & $Mutate $pm; Write-PiJson -Path (Join-Path $r 'plan.json') -Object $pm }
     Write-PiJson -Path (Join-Path $stubEng 'stubcfg.json') -Object ([pscustomobject]$Config)
     $log = Join-Path $stubEng 'calls.log'; if (Test-Path $log) { Remove-Item $log }
     $a = @('-RunRoot', $r); if ($Pkg) { $a += @('-PackagePath', $Pkg) }
@@ -536,8 +566,21 @@ function Run-Loop {
 $x = Run-Loop @{ 'x' = 0 } -Name 'loop-ok'
 Check ($x.Code -eq 0 -and ($x.Calls -join '|') -eq '5-Get 0 pkg=|6-Install 0 pkg=|7-Configure 0 pkg=|8-Test 0 pkg=') 'all stages ok on attempt 0: Ok, no undo'
 Check ($x.State.Succeeded -eq 0 -and $x.State.Attempts[0].Outcome -eq 'Ok') 'state.json records the success'
-Check ($x.Out.Contains('Install the printer as planned? [y/N] ') -and $x.Out -like '*Fallbacks*' -and $x.Out -like '*why: Brother*') 'plan summary shows reason and fallbacks, then ApprovePlan'
+Check ($x.Out.Contains('Install the printer as planned? [y/N] ') -and $x.Out -like '*If that fails, try next:*' -and $x.Out -like "*Why: Brother's own driver*" -and $x.Out -like '*The plan for Brother MFC-L2750DW on the network at 10.0.0.50:*' -and $x.Out -like "*Print with: the manufacturer's driver for this model*") 'plan summary shows the printer, reason and fallbacks in words, then ApprovePlan'
+Check ($x.Out -like '*Try 1 of 4: *' -and $x.Out -like '*The printer is installed and working.*') 'tries are counted from 1 and the success is said in words'
+Check ($x.Out -cnotmatch 'net-inf|net-scan-inf|driverless-scan|universal-exe|attempt \d|VendorDriverOnly|VendorUniversal|VendorScanDriver|DriverlessScan|SharedQueue|VendorSuite|Handoff|Catalog|Builtin|\b(Network|Usb|Shared)\b|ExistingQueue|ManualDownload') 'plan summary and try lines hold no option id, Method/Source/Kind/Connection value or "attempt 0"'
 $x = Run-Loop @{ '8-Test:0' = 7 } -Name 'loop-fb'
+Check ($x.Out -like '*The printer did not pass its test.*' -and $x.Out -like '*Removing what this try installed, then trying the next way: *' -and $x.Out -like '*Try 2 of 4: *' -and $x.Out -cnotmatch 'attempt \d|8-Test|exit \d') 'a failed try says what failed in words, that it is being removed, and what comes next'
+$h = Run-Loop @{ 'x' = 0 } -Name 'loop-handoff' -Mutate {
+    param($p)
+    $p.Printer.Connection = 'Usb'; $p.Printer.Address = ''; $p.Printer.Model = 'QL-700'; $p.QueueName = 'Brother QL-700'
+    foreach ($o in $p.Options) { if ($o.Id -eq 'net-inf') { $o.Source = 'Handoff'; $o.Package.SupportUrl = 'https://support.brother.com/g/b/productsearch.aspx?c=us&lang=en&q=QL-700' } }
+}
+Check ($h.Out -like '*The plan for Brother QL-700 on USB:*' -and $h.Out -like '*Printer name in Windows: Brother QL-700*' -and $h.Out -like "*(you download it from their website)*") 'USB plan with a hand-off option: printer and way described in words'
+Check ($h.Out -match '(?m)^  Download page: https://support\.brother\.com/g/b/productsearch\.aspx\?c=us&lang=en&q=QL-700\s*$') 'plan summary prints "  Download page: <https url>" for a hand-off option (once)'
+Check (@([regex]::Matches($h.Out, '(?m)^  Download page: ')).Count -eq 1) 'the download page line is printed once, not once per use'
+Check ($h.Out -cnotmatch 'brother-handoff|net-inf|attempt \d|Handoff|VendorDriverOnly|\bUsb\b') 'hand-off plan text has no option id, Method/Source value or attempt counter'
+$x = Run-Loop @{ '8-Test:0' = 7 } -Name 'loop-fb2'
 Check ($x.Code -eq 0 -and ($x.Calls -join '|') -eq '5-Get 0 pkg=|6-Install 0 pkg=|7-Configure 0 pkg=|8-Test 0 pkg=|Undo 0 pkg=|5-Get 1 pkg=|6-Install 1 pkg=|7-Configure 1 pkg=|8-Test 1 pkg=') 'TestFailed on attempt 0: undo attempt 0 only, then attempt 1 runs'
 Check ($x.State.Succeeded -eq 1 -and $x.State.Attempts[0].Outcome -eq 'Undone' -and $x.State.Attempts[0].FailedStage -eq '8-Test' -and $x.State.Attempts[1].Outcome -eq 'Ok') 'state.json: attempt 0 Undone (8-Test), attempt 1 Ok'
 $x = Run-Loop @{ '5-Get:0' = 1 } -Name 'loop-get'

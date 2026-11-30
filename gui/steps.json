@@ -6,7 +6,7 @@
     "RequireAdmin": true,
     "RunRootBase": "%ProgramData%\\RIT-PrinterInstaller\\Runs",
     "VersionFile": "VERSION",
-    "Footer": "The same stages as Run-PrinterInstaller.bat (the console launcher stays as the fallback). Every run folder holds run.log, plan.json and the report.",
+    "Footer": "Every run keeps its notes, its plan and its report in its own folder.",
     "DoneText": "Finished. See the Outcome line below.",
     "LockedText": "A printer install is in progress. Closing now can leave this PC half changed. Wait for this step to finish."
   },
@@ -14,7 +14,7 @@
     "Install": {
       "Phase": "INSTALL", "RunRoot": "new",
       "Label": "Install a printer",
-      "Description": "Finds the printer, picks the best install method, shows the plan, and installs it only after you approve. Prints a test page."
+      "Description": "Finds the printer, picks the best way to install it, shows you the plan, and installs only after you approve. Prints a test page."
     },
     "Plan": {
       "Phase": "PLAN", "RunRoot": "new",
@@ -29,7 +29,7 @@
     "Push": {
       "Phase": "PUSH", "RunRoot": "none",
       "Label": "Push a finished install to other PCs",
-      "Description": "Replays the saved recipe of an earlier install on other PCs, and can make a portable kit for PCs it cannot reach."
+      "Description": "Copies an install you already did to other PCs, and can make a portable kit for PCs it cannot reach."
     },
     "Undo": {
       "Phase": "UNDO", "RunRoot": "none",
@@ -69,9 +69,9 @@
     },
     "PushOptions": {
       "Title": "Push to other PCs",
-      "Message": "The saved recipe of an earlier install is replayed on the other PCs. You see which PCs are READY and approve before anything is installed on them.",
+      "Message": "An install you already did on this PC is copied to the other PCs. You see which PCs are ready and approve before anything is installed on them.",
       "Inputs": [
-        { "Key": "RecipeDir", "Label": "Recipe folder (empty = the newest install on this PC that can be pushed)", "Default": "" },
+        { "Key": "RecipeDir", "Label": "Folder of the saved install (empty = the newest install on this PC that can be copied)", "Default": "" },
         { "Key": "PushTargets", "Label": "PC names or IP addresses, separated by commas (empty = search the network for PCs)", "Default": "" }
       ],
       "Sets": "DoPush", "Default": false,
@@ -79,7 +79,7 @@
     },
     "KitOptions": {
       "Title": "Also make a portable kit?",
-      "Message": "A portable kit is the recipe as a folder with its own launcher, for PCs that cannot be pushed to (USB printers, installers with their own window, PCs WinRM cannot reach). It changes nothing on this PC.",
+      "Message": "A portable kit is the saved install as a folder with its own launcher, for PCs that cannot be reached over the network (USB printers, installers with their own window). It changes nothing on this PC.",
       "Inputs": [
         { "Key": "KitOut", "Label": "Folder to put the kit in (empty = the tool's own default)", "Default": "" }
       ],
@@ -138,6 +138,9 @@
       "Title": "Install the printer as planned?",
       "Message": "The plan is shown below: the printer, the queue name, the chosen print and scan methods and why, the fallbacks, and anything you will be asked.\r\n\r\nIf you approve, this PC is changed: a driver, port and queue are added and a test page is printed. Everything created is recorded and can be undone. If a test fails, only that attempt is undone and the next fallback is tried.",
       "DetailLines": 14,
+      "Links": [
+        { "Text": "Open the download page", "Kind": "Url", "Pattern": "^\\s*Download page:\\s*(?<url>https://\\S+)\\s*$" }
+      ],
       "Buttons": [
         { "Text": "Install", "Send": "y", "NeedsWord": true },
         { "Text": "Do not install", "Send": "n" }
@@ -194,6 +197,10 @@
       "Title": "Download the driver by hand",
       "Message": "The package could not be downloaded here. Download it from the address shown below (or copy it over from another PC) and put the file in the folder shown. Click Done when it is there.",
       "DetailLines": 8,
+      "Links": [
+        { "Text": "Open the download page", "Kind": "Url", "Pattern": "^\\s*Download page:\\s*(?<url>https://\\S+)\\s*$" },
+        { "Text": "Open the folder", "Kind": "Folder", "Pattern": "^\\s*Save the file in:\\s*(?<path>.+?)\\s*$" }
+      ],
       "Buttons": [
         { "Text": "Done - the file is there", "Send": "" },
         { "Text": "Stop", "Send": "S" }
@@ -265,24 +272,31 @@
       ]
     },
     {
-      "Id": "3", "Title": "List the install methods", "Phases": ["INSTALL", "PLAN", "FILE"],
+      "Id": "3", "Title": "List the ways to install it", "Phases": ["INSTALL", "PLAN", "FILE"],
       "Calls": [
         { "Script": "engine\\3-Options.ps1",
           "Needs": ["Exists:{RunRoot}\\device.json"], "NeedsText": "Not run: the printer was not identified.",
           "Args": ["-RunRoot", "{RunRoot}"],
-          "OnNonZero": "Stop", "StopMessage": "Listing the install methods failed. Nothing was changed.",
-          "ExitCodes": { "4": { "Status": "Warn", "Message": "Stopped: no install method could be listed. Nothing was changed.", "Stop": true } } }
+          "OnNonZero": "Stop", "StopMessage": "Listing the ways to install it failed. Nothing was changed.",
+          "ExitCodes": { "4": { "Status": "Warn", "Message": "Stopped: no way of installing it could be listed. Nothing was changed.", "Stop": true } } }
       ]
     },
     {
-      "Id": "4", "Title": "Decide the plan", "Phases": ["INSTALL", "PLAN", "FILE"],
+      "Id": "4", "Title": "Choose the best way", "Phases": ["INSTALL", "PLAN", "FILE"],
       "Calls": [
-        { "Script": "engine\\4-Decide.ps1",
+        { "Script": "engine\\4-Decide.ps1", "Phases": ["INSTALL", "FILE"],
+          "Needs": ["Exists:{RunRoot}\\options.json"], "NeedsText": "Not run: the install methods were not listed.",
+          "Args": ["-RunRoot", "{RunRoot}", "-Brief",
+                   { "When": ["Answer:PrintOnly"], "Args": ["-PrintOnly"] }],
+          "OnNonZero": "Stop", "StopMessage": "Deciding the plan failed. Nothing was changed.",
+          "ExitCodes": { "4": { "Status": "Warn", "Message": "Stopped: no usable print method for this printer on this PC (the reasons are in the run folder). Nothing was changed.", "Stop": true } },
+          "RequireOutput": "{RunRoot}\\plan.json", "After": "Decide" },
+        { "Script": "engine\\4-Decide.ps1", "Phases": ["PLAN"],
           "Needs": ["Exists:{RunRoot}\\options.json"], "NeedsText": "Not run: the install methods were not listed.",
           "Args": ["-RunRoot", "{RunRoot}",
                    { "When": ["Answer:PrintOnly"], "Args": ["-PrintOnly"] }],
           "OnNonZero": "Stop", "StopMessage": "Deciding the plan failed. Nothing was changed.",
-          "ExitCodes": { "4": { "Status": "Warn", "Message": "Stopped: no usable print method for this printer on this PC (the reasons are in plan.json). Nothing was changed.", "Stop": true } },
+          "ExitCodes": { "4": { "Status": "Warn", "Message": "Stopped: no usable print method for this printer on this PC (the reasons are in the run folder). Nothing was changed.", "Stop": true } },
           "RequireOutput": "{RunRoot}\\plan.json", "After": "Decide" }
       ]
     },
@@ -294,11 +308,11 @@
           "Args": ["-RunRoot", "{RunRoot}",
                    { "When": ["Answer:Package"], "Args": ["-PackagePath", "{Answer:Package}"] },
                    { "When": ["Answer:NoTestPage"], "Args": ["-NoTestPage"] }],
-          "OnNonZero": "Stop", "StopMessage": "The install failed. See the console output and run.log.",
+          "OnNonZero": "Stop", "StopMessage": "The install failed. See the messages above and the log of this run.",
           "ExitCodes": {
             "3": { "Status": "Done", "Message": "Not installed: the plan was not approved, or a step was declined. Anything started was undone.", "Counts": false },
             "4": { "Status": "Warn", "Message": "Stopped: an answer was needed and none was given. The attempt was undone.", "Stop": true },
-            "5": { "Status": "Failed", "Message": "Every install method failed its test and was undone. See run.log.", "Stop": true }
+            "5": { "Status": "Failed", "Message": "Every way of installing failed its test and was undone. See the log of this run.", "Stop": true }
           },
           "After": "Installed" }
       ]
@@ -309,12 +323,12 @@
         { "Script": "engine\\9-Report.ps1",
           "When": ["Var:Installed"], "SkipText": "Nothing was installed, so there is no report.",
           "Args": ["-RunRoot", "{RunRoot}"],
-          "OnNonZero": "Stop", "StopMessage": "Writing the report failed. The printer is installed; see run.log.",
+          "OnNonZero": "Stop", "StopMessage": "Writing the report failed. The printer is installed; see the log of this run.",
           "RequireOutput": "{RunRoot}\\result.json" }
       ]
     },
     {
-      "Id": "P1", "Title": "Push to other PCs", "Destructive": true, "Phases": ["PUSH"],
+      "Id": "P1", "Title": "Copy to other PCs", "Destructive": true, "Phases": ["PUSH"],
       "Calls": [
         { "Script": "engine\\Push-Recipe.ps1", "Ask": "PushOptions",
           "When": ["Answer:DoPush"], "SkipText": "Skipped by the operator.",
@@ -322,9 +336,9 @@
           "Args": ["-RecipeDir", "{Var:RecipeDir}",
                    { "When": ["Var:PushTargets"], "Args": ["-Targets", "{Var:PushTargets}"] },
                    { "When": ["NotVar:PushTargets"], "Args": ["-Scan"] }],
-          "OnNonZero": "Warn", "NonZeroText": "The push did not finish cleanly. See the console output.",
+          "OnNonZero": "Warn", "NonZeroText": "Copying to the other PCs did not finish cleanly. See the messages above.",
           "ExitCodes": {
-            "3": { "Status": "Done", "Message": "Not pushed: you declined. Nothing was installed on the other PCs.", "Counts": false },
+            "3": { "Status": "Done", "Message": "Not copied: you declined. Nothing was installed on the other PCs.", "Counts": false },
             "4": { "Status": "Warn", "Message": "Stopped: no PCs were chosen or found." },
             "6": { "Status": "Warn", "Message": "The recipe does not fit these PCs; they need their own run (nothing was changed on them)." }
           } }
@@ -338,7 +352,7 @@
           "Before": "PushPlan",
           "Args": ["-RecipeDir", "{Var:RecipeDir}",
                    { "When": ["Answer:KitOut"], "Args": ["-OutDir", "{Answer:KitOut}"] }],
-          "OnNonZero": "Warn", "NonZeroText": "The kit was not made. See the console output." }
+          "OnNonZero": "Warn", "NonZeroText": "The kit was not made. See the messages above." }
       ]
     },
     {
@@ -348,18 +362,17 @@
           "When": ["Answer:DoUndo"], "SkipText": "Cancelled. Nothing was removed.",
           "Before": "UndoPlan",
           "Args": ["-RunRoot", "{Var:UndoRun}"],
-          "OnNonZero": "Stop", "StopMessage": "The undo did not finish: no run folder with something to remove was found, or the script failed. See the console output.",
+          "OnNonZero": "Stop", "StopMessage": "The undo did not finish: no run with something to remove was found, or it failed. See the messages above.",
           "ExitCodes": { "3": { "Status": "Done", "Message": "Nothing was removed: UNDO was not typed.", "Counts": false } } }
       ]
     }
   ],
   "Results": [
-    { "Label": "Plan", "Path": "{Var:PlanFile}", "When": ["Var:PlanFile"] },
+    { "Label": "The plan", "Path": "{Var:PlanFile}", "When": ["Var:PlanFile"] },
     { "Label": "Report", "Path": "{RunRoot}\\report.txt", "When": ["Var:Installed"] },
-    { "Label": "Job card text", "Path": "{RunRoot}\\jobcard.txt", "When": ["Var:Installed"] },
-    { "Label": "Result", "Path": "{RunRoot}\\result.json", "When": ["Var:Installed"] },
-    { "Label": "Recipe folder", "Path": "{RunRoot}\\recipe", "When": ["Var:Installed"] },
-    { "Label": "Recipe pushed", "Path": "{Var:RecipeDir}", "When": ["Var:RecipeDir"] },
-    { "Label": "Run undone", "Path": "{Var:UndoRun}", "When": ["Var:UndoRun"] }
+    { "Label": "Text for the job card", "Path": "{RunRoot}\\jobcard.txt", "When": ["Var:Installed"] },
+    { "Label": "Saved install (for other PCs)", "Path": "{RunRoot}\\recipe", "When": ["Var:Installed"] },
+    { "Label": "Copied from", "Path": "{Var:RecipeDir}", "When": ["Var:RecipeDir"] },
+    { "Label": "Run that was undone", "Path": "{Var:UndoRun}", "When": ["Var:UndoRun"] }
   ]
 }

@@ -17,12 +17,21 @@ $script:DryRunActive = $false
 $script:OsReadOnly = @('GetPrinter', 'GetPrinters', 'GetDriverNames', 'GetPort', 'GetDriverStoreNames',
     'GetMachineConnection', 'GetUninstallEntries', 'GetUsbPrintDevices', 'GetUsbQueues', 'GetUsbPorts',
     'GetPrintConfiguration', 'GetSignedInUser', 'GetLastLoggedOnUser', 'GetPrintJobs', 'GetScannerNames',
-    'GetPrinterStatus', 'Ask', 'Sleep')
+    'GetPrinterStatus', 'Ask', 'Sleep', 'OpenUrl')
 
 $script:OsDefault = @{}
 
 $script:OsDefault['Ask'] = { param($a) return (Read-PiAnswer -Question ([string]$a.Question)) }
 $script:OsDefault['Sleep'] = { param($a) Start-Sleep -Seconds ([int]$a.Seconds) }
+$script:OsDefault['OpenUrl'] = {
+    # Opens an https page in the signed-in user's normal browser. This tool runs elevated; handing the address to
+    # explorer.exe lets the running (non-elevated) shell open it. Never Start-Process on the address itself.
+    param($a)
+    $u = [string]$a.Url
+    if ($u -notmatch '^https://[^\s"]+$') { return $false }
+    Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + $u + '"')
+    return $true
+}
 
 $script:OsDefault['GetPrinter'] = {
     param($a)
@@ -368,7 +377,7 @@ function Invoke-PiStepStageInf {
     param($Step, $Ctx)
     $inf = Resolve-PiStepPath $Ctx ([string]$Step.Inf)
     if (-not (Test-Path -LiteralPath $inf)) { throw "INF not found: $inf" }
-    if ($Ctx.DryRun) { Write-PiLog ("DRY RUN: would stage {0} with pnputil" -f $inf) -Show; return (New-PiStepResult 'StageInf' 'DryRun') }
+    if ($Ctx.DryRun) { Write-PiLog 'Dry run: would install the driver files.' -Show; return (New-PiStepResult 'StageInf' 'DryRun') }
     $before = @(Invoke-PiOs 'GetDriverStoreNames')
     $r = Invoke-PiOs 'StageInf' @{ Inf = $inf }
     if ([int]$r.ExitCode -ne 0 -and [int]$r.ExitCode -ne 3010) { throw ("pnputil /add-driver failed (exit {0}): {1}" -f $r.ExitCode, ([string]$r.Output).Trim()) }
@@ -378,13 +387,15 @@ function Invoke-PiStepStageInf {
         $new = @($after | Where-Object { $before -notcontains $_ })
         if ($new.Count -gt 0) { $pub = [string]$new[0] }
     }
-    if (-not $pub) { Write-PiLog 'pnputil gave no published name; nothing recorded for the driver store' -Level Warn -Show; return (New-PiStepResult 'StageInf' 'Warn' 'no published name') }
+    if (-not $pub) { Write-PiLog 'pnputil gave no published name; nothing recorded for the driver store'; Write-PiLog 'The driver files were installed, but this tool cannot list them for removal later.' -Level Warn -Show; return (New-PiStepResult 'StageInf' 'Warn' 'no published name') }
     if ($before -contains $pub) {
-        Write-PiLog ("driver package already in the driver store as {0}; left alone" -f $pub) -Show
+        Write-PiLog ('driver package already in the driver store as {0}; left alone' -f $pub)
+        Write-PiLog 'The driver files were already on this PC. They were left as they are.' -Show
         return (New-PiStepResult 'StageInf' 'Skipped' ('already staged as ' + $pub))
     }
     Add-PiCreated -RunRoot $Ctx.RunRoot -Attempt $Ctx.Attempt -Kind DriverStore -Name $pub -Detail @{ Inf = [string]$Step.Inf } -Undo ('pnputil /delete-driver ' + $pub)
-    Write-PiLog ("staged {0} as {1}" -f (Split-Path -Leaf $inf), $pub) -Level Ok -Show
+    Write-PiLog ('staged {0} as {1}' -f (Split-Path -Leaf $inf), $pub)
+    Write-PiLog 'Driver files installed.' -Level Ok -Show
     return (New-PiStepResult 'StageInf' 'Done' $pub)
 }
 
@@ -392,13 +403,14 @@ function Invoke-PiStepAddDriver {
     param($Step, $Ctx)
     $name = [string]$Step.Name
     $have = @(Invoke-PiOs 'GetDriverNames')
-    if ($have -contains $name) { Write-PiLog ("printer driver '{0}' already installed; left alone" -f $name) -Show; return (New-PiStepResult 'AddDriver' 'Skipped') }
-    if ($Ctx.DryRun) { Write-PiLog ("DRY RUN: would add printer driver '{0}'" -f $name) -Show; return (New-PiStepResult 'AddDriver' 'DryRun') }
+    if ($have -contains $name) { Write-PiLog ("printer driver '{0}' already installed; left alone" -f $name); Write-PiLog 'The printer driver was already installed. It was left as it is.' -Show; return (New-PiStepResult 'AddDriver' 'Skipped') }
+    if ($Ctx.DryRun) { Write-PiLog 'Dry run: would add the printer driver.' -Show; return (New-PiStepResult 'AddDriver' 'DryRun') }
     Invoke-PiOs 'AddPrinterDriver' @{ Name = $name } | Out-Null
     $have = @(Invoke-PiOs 'GetDriverNames')
     if ($have -notcontains $name) { throw "Add-PrinterDriver did not produce a driver named '$name'" }
     Add-PiCreated -RunRoot $Ctx.RunRoot -Attempt $Ctx.Attempt -Kind PrinterDriver -Name $name -Undo ('Remove-PrinterDriver -Name "' + $name + '"')
-    Write-PiLog ("added printer driver '{0}'" -f $name) -Level Ok -Show
+    Write-PiLog ("added printer driver '{0}'" -f $name)
+    Write-PiLog 'Printer driver added.' -Level Ok -Show
     return (New-PiStepResult 'AddDriver' 'Done')
 }
 
@@ -408,8 +420,8 @@ function Invoke-PiStepAddTcpIpPort {
     $protocol = [string](Get-PiProp $Step 'Protocol' 'Raw')
     $portNumber = [int](Get-PiProp $Step 'PortNumber' 9100)
     $snmp = [bool](Get-PiProp $Step 'SnmpEnabled' $false)
-    if (Invoke-PiOs 'GetPort' @{ Name = $name }) { Write-PiLog ("port {0} already exists; reused" -f $name) -Show; return (New-PiStepResult 'AddTcpIpPort' 'Skipped') }
-    if ($Ctx.DryRun) { Write-PiLog ("DRY RUN: would add {0} port {1} to {2}:{3}" -f $protocol, $name, $Step.Address, $portNumber) -Show; return (New-PiStepResult 'AddTcpIpPort' 'DryRun') }
+    if (Invoke-PiOs 'GetPort' @{ Name = $name }) { Write-PiLog ('port {0} already exists; reused' -f $name); Write-PiLog 'The connection to the printer was already set up. It was reused.' -Show; return (New-PiStepResult 'AddTcpIpPort' 'Skipped') }
+    if ($Ctx.DryRun) { Write-PiLog ('Dry run: would set up the connection to the printer at {0}.' -f $Step.Address) -Show; return (New-PiStepResult 'AddTcpIpPort' 'DryRun') }
     Invoke-PiOs 'AddTcpIpPort' @{ Name = $name; Address = [string]$Step.Address; PortNumber = $portNumber; Protocol = $protocol; LprQueue = [string](Get-PiProp $Step 'LprQueue' 'raw') } | Out-Null
     if (-not (Invoke-PiOs 'GetPort' @{ Name = $name })) { throw "port $name was not created" }
     Add-PiCreated -RunRoot $Ctx.RunRoot -Attempt $Ctx.Attempt -Kind Port -Name $name -Detail @{ Address = [string]$Step.Address; Protocol = $protocol; PortNumber = $portNumber } -Undo ('Remove-PrinterPort -Name "' + $name + '"')
@@ -417,13 +429,15 @@ function Invoke-PiStepAddTcpIpPort {
     if (-not $snmp) {
         try {
             $still = Invoke-PiOs 'SetPortSnmp' @{ Name = $name; Enabled = $false }
-            if ($still) { $msg = 'could not turn SNMP status off'; Write-PiLog 'Could not turn SNMP status off on the port; untick it in Configure Port by hand.' -Level Warn -Show }
+            if ($still) { $msg = 'could not turn SNMP status off'; Write-PiLog 'Could not turn off status polling (SNMP) on the printer connection. If the printer shows as offline, untick "SNMP Status Enabled" in the port settings.' -Level Warn -Show }
         } catch {
             $msg = 'could not check SNMP status: ' + $_.Exception.Message
-            Write-PiLog $msg -Level Warn -Show
+            Write-PiLog $msg -Level Warn
+            Write-PiLog 'Could not check the status polling (SNMP) setting on the printer connection. The printer should still work.' -Level Warn -Show
         }
     }
-    Write-PiLog ("added port {0} ({1} {2}:{3})" -f $name, $protocol, $Step.Address, $portNumber) -Level Ok -Show
+    Write-PiLog ('added port {0} ({1} {2}:{3})' -f $name, $protocol, $Step.Address, $portNumber)
+    Write-PiLog ('Connection to the printer at {0} set up.' -f $Step.Address) -Level Ok -Show
     if ($msg) { return (New-PiStepResult 'AddTcpIpPort' 'Warn' $msg) }
     return (New-PiStepResult 'AddTcpIpPort' 'Done')
 }
@@ -434,24 +448,26 @@ function Invoke-PiStepAddPrinter {
     $ex = Invoke-PiOs 'GetPrinter' @{ Name = $name }
     if ($null -ne $ex) {
         if ([string]$ex.DriverName -eq [string]$Step.DriverName -and [string]$ex.PortName -eq [string]$Step.PortName) {
-            Write-PiLog ("queue '{0}' already exists with the same driver and port; left alone" -f $name) -Show
+            Write-PiLog ("queue '{0}' already exists with the same driver and port; left alone" -f $name)
+            Write-PiLog ('The printer "{0}" is already set up. It was left as it is.' -f $name) -Show
             return (New-PiStepResult 'AddPrinter' 'Skipped')
         }
         throw ("a queue named '{0}' already exists with a different driver or port ({1} / {2})" -f $name, $ex.DriverName, $ex.PortName)
     }
-    if ($Ctx.DryRun) { Write-PiLog ("DRY RUN: would add queue '{0}'" -f $name) -Show; return (New-PiStepResult 'AddPrinter' 'DryRun') }
+    if ($Ctx.DryRun) { Write-PiLog ('Dry run: would add the printer "{0}".' -f $name) -Show; return (New-PiStepResult 'AddPrinter' 'DryRun') }
     Invoke-PiOs 'AddPrinter' @{ Name = $name; DriverName = [string]$Step.DriverName; PortName = [string]$Step.PortName } | Out-Null
     if ($null -eq (Invoke-PiOs 'GetPrinter' @{ Name = $name })) { throw "queue '$name' was not created" }
     Add-PiCreated -RunRoot $Ctx.RunRoot -Attempt $Ctx.Attempt -Kind Queue -Name $name -Detail @{ DriverName = [string]$Step.DriverName; PortName = [string]$Step.PortName } -Undo ('Remove-Printer -Name "' + $name + '"')
-    Write-PiLog ("added queue '{0}'" -f $name) -Level Ok -Show
+    Write-PiLog ("added queue '{0}'" -f $name)
+    Write-PiLog ('Printer "{0}" added.' -f $name) -Level Ok -Show
     return (New-PiStepResult 'AddPrinter' 'Done')
 }
 
 function Invoke-PiStepAddIppPrinter {
     param($Step, $Ctx)
     $name = [string]$Step.Name
-    if ($null -ne (Invoke-PiOs 'GetPrinter' @{ Name = $name })) { Write-PiLog ("queue '{0}' already exists; left alone" -f $name) -Show; return (New-PiStepResult 'AddIppPrinter' 'Skipped') }
-    if ($Ctx.DryRun) { Write-PiLog ("DRY RUN: would add IPP queue '{0}' at {1}" -f $name, $Step.Uri) -Show; return (New-PiStepResult 'AddIppPrinter' 'DryRun') }
+    if ($null -ne (Invoke-PiOs 'GetPrinter' @{ Name = $name })) { Write-PiLog ("queue '{0}' already exists; left alone" -f $name); Write-PiLog ('The printer "{0}" is already set up. It was left as it is.' -f $name) -Show; return (New-PiStepResult 'AddIppPrinter' 'Skipped') }
+    if ($Ctx.DryRun) { Write-PiLog ('Dry run: would add the printer "{0}".' -f $name) -Show; return (New-PiStepResult 'AddIppPrinter' 'DryRun') }
     $drvBefore = @(Invoke-PiOs 'GetDriverNames')
     Invoke-PiOs 'AddIppPrinter' @{ Name = $name; Uri = [string]$Step.Uri } | Out-Null
     $q = Invoke-PiOs 'GetPrinter' @{ Name = $name }
@@ -464,7 +480,8 @@ function Invoke-PiStepAddIppPrinter {
         Add-PiCreated -RunRoot $Ctx.RunRoot -Attempt $Ctx.Attempt -Kind PrinterDriver -Name $d -Undo ('Remove-PrinterDriver -Name "' + $d + '"')
     }
     Add-PiCreated -RunRoot $Ctx.RunRoot -Attempt $Ctx.Attempt -Kind Queue -Name $name -Detail @{ DriverName = [string]$q.DriverName; PortName = [string]$q.PortName; Uri = [string]$Step.Uri } -Undo ('Remove-Printer -Name "' + $name + '"')
-    Write-PiLog ("added IPP queue '{0}'" -f $name) -Level Ok -Show
+    Write-PiLog ("added IPP queue '{0}' at {1}" -f $name, $Step.Uri)
+    Write-PiLog ('Printer "{0}" added (Windows built-in driverless printing).' -f $name) -Level Ok -Show
     return (New-PiStepResult 'AddIppPrinter' 'Done')
 }
 
@@ -473,8 +490,8 @@ function Invoke-PiStepAddConnection {
     # per-admin connection again, then add a per-machine connection (printui /ga) and restart the spooler.
     param($Step, $Ctx)
     $path = [string]$Step.Path
-    if (Invoke-PiOs 'GetMachineConnection' @{ Path = $path }) { Write-PiLog ("per-machine connection {0} already exists; left alone" -f $path) -Show; return (New-PiStepResult 'AddConnection' 'Skipped') }
-    if ($Ctx.DryRun) { Write-PiLog ("DRY RUN: would install the driver of {0} as admin and add it as a per-machine connection" -f $path) -Show; return (New-PiStepResult 'AddConnection' 'DryRun') }
+    if (Invoke-PiOs 'GetMachineConnection' @{ Path = $path }) { Write-PiLog ('per-machine connection {0} already exists; left alone' -f $path); Write-PiLog 'This PC is already connected to the shared printer. It was left as it is.' -Show; return (New-PiStepResult 'AddConnection' 'Skipped') }
+    if ($Ctx.DryRun) { Write-PiLog 'Dry run: would connect this PC to the shared printer.' -Show; return (New-PiStepResult 'AddConnection' 'DryRun') }
     $adminHad = ($null -ne (Invoke-PiOs 'GetPrinter' @{ Name = $path }))
     $drvBefore = @(Invoke-PiOs 'GetDriverNames')
     if (-not $adminHad) {
@@ -495,10 +512,12 @@ function Invoke-PiStepAddConnection {
         Invoke-PiOs 'Sleep' @{ Seconds = 2 } | Out-Null
     }
     if (-not $seen) {
-        Write-PiLog ("per-machine connection {0} was added (printui exit {1}) but could not be confirmed in the registry; it appears for each user at the next sign-in" -f $path, $rc) -Level Warn -Show
+        Write-PiLog ('per-machine connection {0} was added (printui exit {1}) but could not be confirmed in the registry' -f $path, $rc)
+        Write-PiLog 'The shared printer was added, but Windows has not confirmed it yet. It shows for each user the next time they sign in.' -Level Warn -Show
         return (New-PiStepResult 'AddConnection' 'Warn' 'not confirmed')
     }
-    Write-PiLog ("added per-machine connection {0}; it shows for every user at the next sign-in" -f $path) -Level Ok -Show
+    Write-PiLog ('added per-machine connection {0}' -f $path)
+    Write-PiLog 'Connected to the shared printer. It shows for every user the next time they sign in.' -Level Ok -Show
     return (New-PiStepResult 'AddConnection' 'Done')
 }
 
@@ -515,8 +534,9 @@ function Invoke-PiStepRunInstaller {
         if (-not $extra -and -not $interactive) { $extra = '/qn /norestart' }
         $argList = ('/i "{0}" {1}' -f $file, $extra).Trim()
     }
-    if ($Ctx.DryRun) { Write-PiLog ("DRY RUN: would run {0} {1}" -f $exe, $argList) -Show; return (New-PiStepResult 'RunInstaller' 'DryRun') }
-    if ($interactive) { Write-PiLog 'The installer opens its own window. Finish it there; this tool waits.' -Show }
+    if ($Ctx.DryRun) { Write-PiLog ('Dry run: would run the manufacturer''s installer ({0}).' -f (Split-Path -Leaf $file)) -Show; return (New-PiStepResult 'RunInstaller' 'DryRun') }
+    if ($interactive) { Write-PiLog 'The manufacturer''s installer opens its own window. Finish it there; this tool waits.' -Show }
+    Write-PiLog ('running {0} {1}' -f $exe, $argList)
     $before = @(Invoke-PiOs 'GetUninstallEntries')
     $rc = [int](Invoke-PiOs 'RunProcess' @{ File = $exe; Args = $argList; Interactive = $interactive })
     if ($rc -ne 0 -and $rc -ne 3010 -and $rc -ne 1641) { throw ("installer {0} ended with exit code {1}" -f (Split-Path -Leaf $file), $rc) }
@@ -526,11 +546,12 @@ function Invoke-PiStepRunInstaller {
         Add-PiCreated -RunRoot $Ctx.RunRoot -Attempt $Ctx.Attempt -Kind Software -Name ([string]$n.DisplayName) -Detail @{ UninstallString = [string]$n.UninstallString; Key = [string]$n.Key; File = [string]$Step.File } -Undo ([string]$n.UninstallString)
     }
     if ($new.Count -eq 0) {
-        Write-PiLog 'The installer finished but added no new Programs and Features entry, so nothing is recorded for undo (it may have been installed already).' -Level Warn -Show
+        Write-PiLog 'The installer finished, but it did not add anything to the list of installed programs. If this try has to be undone, remove its software by hand (it may also have been installed already).' -Level Warn -Show
         return (New-PiStepResult 'RunInstaller' 'Warn' 'no uninstall entry found')
     }
     $m = ''; if ($rc -eq 3010 -or $rc -eq 1641) { $m = 'restart required' }
-    Write-PiLog ("installer {0} finished ({1} new program entr{2})" -f (Split-Path -Leaf $file), $new.Count, $(if ($new.Count -eq 1) { 'y' } else { 'ies' })) -Level Ok -Show
+    Write-PiLog ('installer {0} finished ({1} new program entries)' -f (Split-Path -Leaf $file), $new.Count)
+    Write-PiLog 'The manufacturer''s installer finished.' -Level Ok -Show
     return (New-PiStepResult 'RunInstaller' 'Done' $m)
 }
 
@@ -540,7 +561,7 @@ function Invoke-PiStepWaitUsbDevice {
     $timeout = [int](Get-PiProp $Step 'TimeoutSec' 600)
     $queueName = [string](Get-PiProp $Step 'QueueName' '')
     $driverName = [string](Get-PiProp $Step 'DriverName' '')
-    if ($Ctx.DryRun) { Write-PiLog ("DRY RUN: would wait up to {0}s for a USB printer {1} {2}" -f $timeout, $vendor, $model) -Show; return (New-PiStepResult 'WaitUsbDevice' 'DryRun') }
+    if ($Ctx.DryRun) { Write-PiLog 'Dry run: would wait for the USB printer.' -Show; return (New-PiStepResult 'WaitUsbDevice' 'DryRun') }
     $queuesBefore = @(Invoke-PiOs 'GetUsbQueues' | ForEach-Object { [string]$_.Name })
     $found = $false
     $present = @(Invoke-PiOs 'GetUsbPrintDevices' | Where-Object { Test-PiUsbNameMatch ([string]$_.Name) $vendor $model })
@@ -557,7 +578,7 @@ function Invoke-PiStepWaitUsbDevice {
         }
     }
     if (-not $found) { throw ("no USB printer matching '{0} {1}' appeared within {2} seconds" -f $vendor, $model, $timeout) }
-    Write-PiLog 'USB printer detected; waiting for Windows to create its queue' -Show
+    Write-PiLog 'The USB printer was found. Waiting for Windows to set it up...' -Show
     # Plug and Play usually creates the queue by itself (the driver is already staged).
     $queue = $null
     for ($i = 0; $i -lt 30; $i++) {
@@ -571,11 +592,15 @@ function Invoke-PiStepWaitUsbDevice {
         if ($queueName -and $final -ne $queueName) {
             if ($null -eq (Invoke-PiOs 'GetPrinter' @{ Name = $queueName })) {
                 try { Invoke-PiOs 'RenamePrinter' @{ Name = $final; NewName = $queueName } | Out-Null; $final = $queueName }
-                catch { Write-PiLog ("could not rename the queue to '{0}': {1}" -f $queueName, $_.Exception.Message) -Level Warn -Show }
+                catch {
+                    Write-PiLog ("could not rename the queue to '{0}': {1}" -f $queueName, $_.Exception.Message) -Level Warn
+                    Write-PiLog ('The printer could not be renamed to "{0}". It keeps the name Windows gave it.' -f $queueName) -Level Warn -Show
+                }
             }
         }
         Add-PiCreated -RunRoot $Ctx.RunRoot -Attempt $Ctx.Attempt -Kind Queue -Name $final -Detail @{ DriverName = [string]$queue.DriverName; PortName = [string]$queue.PortName; By = 'PlugAndPlay' } -Undo ('Remove-Printer -Name "' + $final + '"')
-        Write-PiLog ("Windows created the queue '{0}'" -f $final) -Level Ok -Show
+        Write-PiLog ("Windows created the queue '{0}'" -f $final)
+        Write-PiLog ('Windows set up the printer "{0}".' -f $final) -Level Ok -Show
         return (New-PiStepResult 'WaitUsbDevice' 'Done' $final)
     }
     # Windows did not make a queue: build one on the USB port with the staged driver.
@@ -586,7 +611,8 @@ function Invoke-PiStepWaitUsbDevice {
     if ($port.Count -eq 0) { throw 'no free USB printer port was found' }
     Invoke-PiOs 'AddPrinter' @{ Name = $name; DriverName = $driverName; PortName = [string]$port[0] } | Out-Null
     Add-PiCreated -RunRoot $Ctx.RunRoot -Attempt $Ctx.Attempt -Kind Queue -Name $name -Detail @{ DriverName = $driverName; PortName = [string]$port[0]; By = 'Tool' } -Undo ('Remove-Printer -Name "' + $name + '"')
-    Write-PiLog ("added queue '{0}' on {1}" -f $name, $port[0]) -Level Ok -Show
+    Write-PiLog ("added queue '{0}' on {1}" -f $name, $port[0])
+    Write-PiLog ('Printer "{0}" added on the USB connection.' -f $name) -Level Ok -Show
     return (New-PiStepResult 'WaitUsbDevice' 'Done' $name)
 }
 
@@ -596,11 +622,12 @@ function Invoke-PiStepConfigure {
     $paper = [string](Get-PiProp $Step 'PaperSize' '')
     $duplex = [string](Get-PiProp $Step 'Duplex' '')
     if ($queue.StartsWith('\\')) {
-        Write-PiLog ("'{0}' is a shared queue; its paper size and duplex belong to the print server, so nothing is changed" -f $queue) -Show
+        Write-PiLog ("'{0}' is a shared queue; paper size and duplex belong to the print server" -f $queue)
+        Write-PiLog 'This printer is shared from a print server, which keeps its own paper and two-sided settings. Nothing was changed here.' -Show
         return (New-PiStepResult 'Configure' 'Skipped' 'shared queue')
     }
     if (-not $paper -and -not $duplex) { return (New-PiStepResult 'Configure' 'Skipped' 'nothing to set') }
-    if ($Ctx.DryRun) { Write-PiLog ("DRY RUN: would set paper '{0}' duplex '{1}' on '{2}'" -f $paper, $duplex, $queue) -Show; return (New-PiStepResult 'Configure' 'DryRun') }
+    if ($Ctx.DryRun) { Write-PiLog 'Dry run: would set the paper size and two-sided printing.' -Show; return (New-PiStepResult 'Configure' 'DryRun') }
     if ($null -eq (Invoke-PiOs 'GetPrinter' @{ Name = $queue })) { throw "queue '$queue' not found for Configure" }
     $before = $null
     try { $before = Invoke-PiOs 'GetPrintConfiguration' @{ Queue = $queue } } catch { }
@@ -608,14 +635,16 @@ function Invoke-PiStepConfigure {
         Invoke-PiOs 'SetPrintConfiguration' @{ Queue = $queue; PaperSize = $paper; DuplexingMode = $duplex } | Out-Null
     } catch {
         # A driver that does not offer the setting is not a reason to throw the install away.
-        Write-PiLog ("could not set the print defaults on '{0}': {1}" -f $queue, $_.Exception.Message) -Level Warn -Show
+        Write-PiLog ("could not set the print defaults on '{0}': {1}" -f $queue, $_.Exception.Message) -Level Warn
+        Write-PiLog 'The driver did not accept the paper size or two-sided settings. The printer still works; change them by hand if needed.' -Level Warn -Show
         return (New-PiStepResult 'Configure' 'Warn' $_.Exception.Message)
     }
     if ($null -ne $before -and -not (Test-PiCreatedQueue -RunRoot $Ctx.RunRoot -Name $queue)) {
         # Only a queue that was there before this run needs its old settings remembered.
         Add-PiCreated -RunRoot $Ctx.RunRoot -Attempt $Ctx.Attempt -Kind Setting -Name ('PrintConfiguration ' + $queue) -Detail @{ Action = 'PrintConfiguration'; Queue = $queue; Before = @{ PaperSize = [string]$before.PaperSize; DuplexingMode = [string]$before.DuplexingMode } } -Undo 'Set-PrintConfiguration (previous values)'
     }
-    Write-PiLog ("print defaults set on '{0}' (paper '{1}', duplex '{2}')" -f $queue, $paper, $duplex) -Level Ok -Show
+    Write-PiLog ("print defaults set on '{0}' (paper '{1}', duplex '{2}')" -f $queue, $paper, $duplex)
+    if ($paper) { Write-PiLog ('Paper size set to {0}.' -f $paper) -Level Ok -Show } else { Write-PiLog 'Printer settings applied.' -Level Ok -Show }
     return (New-PiStepResult 'Configure' 'Done')
 }
 
@@ -637,22 +666,24 @@ function Invoke-PiStepUserDefault {
     if (-not [bool](Get-PiProp $Step 'SetDefault' $true)) { return (New-PiStepResult 'UserDefault' 'Skipped') }
     $user = [string](Invoke-PiOs 'GetSignedInUser')
     $stamp = Get-Date -Format 'yyyyMMddHHmmss'
-    if ($Ctx.DryRun) { Write-PiLog ("DRY RUN: would make '{0}' the default printer of {1}" -f $queue, $(if ($user) { $user } else { '(nobody signed in)' })) -Show; return (New-PiStepResult 'UserDefault' 'DryRun') }
+    if ($Ctx.DryRun) { Write-PiLog 'Dry run: would make this the default printer.' -Show; return (New-PiStepResult 'UserDefault' 'DryRun') }
     if ($user) {
         $task = 'RIT-PrinterInstaller-Default-' + $stamp
         $r = Invoke-PiOs 'RunUserTask' @{ User = $user; TaskName = $task; Script = (New-PiDefaultPrinterScript -Queue $queue) }
         if ($r.Ok) {
-            Write-PiLog ("'{0}' is now the default printer of {1}" -f $queue, $user) -Level Ok -Show
+            Write-PiLog ("'{0}' is now the default printer of {1}" -f $queue, $user)
+            Write-PiLog ('"{0}" is now the default printer for {1}.' -f $queue, $user) -Level Ok -Show
             return (New-PiStepResult 'UserDefault' 'Done' $user)
         }
-        Write-PiLog ("could not set the default printer for {0} now ({1}); it will be set at their next sign-in" -f $user, $r.Message) -Level Warn -Show
+        Write-PiLog ('could not set the default printer for {0} now ({1})' -f $user, $r.Message)
+        Write-PiLog ('Could not make it the default printer for {0} right now. It will be set the next time they sign in.' -f $user) -Level Warn -Show
     } else {
         $user = [string](Invoke-PiOs 'GetLastLoggedOnUser')
         if (-not $user) {
-            Write-PiLog 'Nobody is signed in and no previous user is known; set the default printer by hand.' -Level Warn -Show
+            Write-PiLog 'Nobody is signed in and no earlier user is known. Set the default printer by hand.' -Level Warn -Show
             return (New-PiStepResult 'UserDefault' 'Warn' 'no user')
         }
-        Write-PiLog ("nobody is signed in; the default printer will be set for {0} at their next sign-in" -f $user) -Show
+        Write-PiLog ('Nobody is signed in. It will become the default printer for {0} the next time they sign in.' -f $user) -Show
     }
     $task = 'RIT-PrinterInstaller-DefaultAtLogon-' + $stamp
     Invoke-PiOs 'RegisterLogonTask' @{ User = $user; TaskName = $task; Script = (New-PiDefaultPrinterScript -Queue $queue -DeleteTask $task) } | Out-Null
@@ -663,6 +694,41 @@ function Invoke-PiStepUserDefault {
 # ---------------------------------------------------------------------------------------------
 # The executor
 # ---------------------------------------------------------------------------------------------
+function Get-PiStepProgressText {
+    # The line printed when a step starts, in words (empty = nothing to say; the step asks its own question).
+    param([string]$Kind, $Step)
+    switch ($Kind) {
+        'StageInf' { return 'Installing the driver files...' }
+        'AddDriver' { return 'Adding the printer driver to Windows...' }
+        'AddTcpIpPort' { return 'Setting up the connection to the printer...' }
+        'AddPrinter' { return ('Adding the printer "{0}"...' -f (Get-PiProp $Step 'Name' '')) }
+        'AddIppPrinter' { return ('Adding the printer "{0}"...' -f (Get-PiProp $Step 'Name' '')) }
+        'AddConnection' { return 'Connecting this PC to the shared printer...' }
+        'RunInstaller' { return "Running the manufacturer's installer..." }
+        'Configure' { return 'Applying the paper size and printer settings...' }
+        'UserDefault' { return 'Making it the default printer...' }
+    }
+    return ''
+}
+
+function Get-PiStepFailText {
+    # What to tell the technician when a step fails (the exception text goes to the log only).
+    param([string]$Kind)
+    switch ($Kind) {
+        'StageInf' { return 'Windows did not accept the driver files. The driver may not suit this PC.' }
+        'AddDriver' { return 'Windows could not add the printer driver.' }
+        'AddTcpIpPort' { return 'Could not set up the connection to the printer.' }
+        'AddPrinter' { return 'Could not add the printer. A printer with this name may already exist with other settings.' }
+        'AddIppPrinter' { return 'Could not add the printer through driverless printing. Check that the printer is on and reachable.' }
+        'AddConnection' { return 'Could not connect to the shared printer. Check the print server name and that this PC can reach it.' }
+        'RunInstaller' { return "The manufacturer's installer did not finish properly." }
+        'WaitUsbDevice' { return 'The USB printer did not show up. Check the cable and that the printer is switched on.' }
+        'Configure' { return 'Could not apply the printer settings.' }
+        'UserDefault' { return 'Could not set the default printer.' }
+    }
+    return 'A step of the install failed.'
+}
+
 function Invoke-PiRecipeSteps {
     # Runs Steps in order. Stops at the first failing step. Returns
     # @{ Status = 'Ok'|'Failed'|'NeedsInput'; FailedStep; Message; Results[] }.
@@ -679,7 +745,9 @@ function Invoke-PiRecipeSteps {
         foreach ($step in @(ConvertTo-PiArray $Steps)) {
             if ($step -is [System.Collections.IDictionary]) { $step = [pscustomobject]$step }
             $kind = [string](Get-PiProp $step 'Kind' '')
-            Write-PiLog ("step {0}: {1}" -f $idx, $kind)
+            Write-PiLog ('step {0}: {1}' -f $idx, $kind)
+            $progress = Get-PiStepProgressText $kind $step
+            if ($progress) { Write-PiLog $progress -Show }
             $res = $null
             try {
                 switch ($kind) {
@@ -696,7 +764,8 @@ function Invoke-PiRecipeSteps {
                     default         { throw "Unknown step kind: '$kind'" }
                 }
             } catch {
-                Write-PiLog ("step {0} ({1}) failed: {2}" -f $idx, $kind, $_.Exception.Message) -Level Error -Show
+                Write-PiLog ('step {0} ({1}) failed: {2}' -f $idx, $kind, $_.Exception.Message) -Level Error
+                Write-PiLog (Get-PiStepFailText $kind) -Level Error -Show
                 $results += (New-PiStepResult $kind 'Failed' $_.Exception.Message)
                 return [pscustomobject]@{ Status = 'Failed'; FailedStep = $idx; Message = ('{0}: {1}' -f $kind, $_.Exception.Message); Results = $results }
             }

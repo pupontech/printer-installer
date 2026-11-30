@@ -129,6 +129,11 @@ if ($script:TestHooksAllowed -and $env:SCRIPTGUI_TEST_ANSWERS -and (Test-Path -L
 }
 $script:TestMode = $script:TestHooksAllowed
 $script:AutoStart = ($AutoStart -and $script:TestHooksAllowed)
+if ($script:TestMode) {
+    # Tests never open a real page or folder: the launcher only records what it would have started.
+    $linkLog = [string]$env:SCRIPTGUI_TEST_LINKLOG
+    Set-GuiLinkLauncher ({ param($f, $a) if ($linkLog) { Add-Content -LiteralPath $linkLog -Value ($f + '|' + $a) } }.GetNewClosure())
+}
 $startMode = $(if ($Mode) { $Mode } else { $script:Modes[0].Name })
 if (@($script:Modes | Where-Object { $_.Name -eq $startMode }).Count -eq 0) {
     Write-Host ('Unknown mode: ' + $startMode + ' (steps.json has: ' + (($script:Modes | ForEach-Object { $_.Name }) -join ', ') + ').') -ForegroundColor Red
@@ -191,7 +196,7 @@ function Add-ConsoleLines {
 
 function Add-ConsoleNote {
     param([string]$Text)
-    Add-ConsoleLines @('[GUI] ' + $Text)
+    Add-ConsoleLines @($Text)
 }
 
 # ---- stepper -----------------------------------------------------------------------------------
@@ -280,7 +285,7 @@ function New-DialogWindow {
     # Buttons: @{ Text; Value; NeedsWord } hashtables or JSON objects (read with Get-GuiProp only).
     param(
         [string]$Title, [string]$Message, [string]$Detail = '', $Buttons,
-        $Checks = @(), [switch]$TextInput, [string]$InputLabel = '', [string]$InputDefault = '', [string]$TypeWord = '', $Inputs = @(), $Choices = @()
+        $Checks = @(), [switch]$TextInput, [string]$InputLabel = '', [string]$InputDefault = '', [string]$TypeWord = '', $Inputs = @(), $Choices = @(), $Links = @()
     )
     $w = New-Object System.Windows.Window
     $w.Title = $Title; $w.SizeToContent = 'WidthAndHeight'; $w.MaxWidth = 660; $w.ResizeMode = 'NoResize'
@@ -301,11 +306,37 @@ function New-DialogWindow {
     [void]$sp.Children.Add($tb)
     if ($Detail) {
         $d = New-Object System.Windows.Controls.TextBox
-        $d.Text = $Detail; $d.IsReadOnly = $true; $d.TextWrapping = 'Wrap'; $d.FontFamily = 'Consolas'; $d.FontSize = 12
-        $d.MaxHeight = 200; $d.VerticalScrollBarVisibility = 'Auto'; $d.Margin = New-Object System.Windows.Thickness(0, 12, 0, 0)
+        $d.Text = $Detail; $d.IsReadOnly = $true; $d.TextWrapping = 'Wrap'; $d.FontFamily = 'Consolas'; $d.FontSize = 14
+        $d.MaxHeight = [Math]::Max(120, [Math]::Min(260, [System.Windows.SystemParameters]::WorkArea.Height * 0.3)); $d.VerticalScrollBarVisibility = 'Auto'; $d.Margin = New-Object System.Windows.Thickness(0, 12, 0, 0)
         $d.Padding = New-Object System.Windows.Thickness(8, 6, 8, 6)
         $d.Background = Get-Brush 'SurfaceSunken'; $d.Foreground = Get-Brush 'Foreground'; $d.BorderBrush = Get-Brush 'Border'
         [void]$sp.Children.Add($d)
+    }
+    # Links: buttons that open a page or folder. They do NOT answer the question and the dialog stays open.
+    $ll = @($Links)
+    if ($ll.Count -gt 0) {
+        $lstack = New-Object System.Windows.Controls.StackPanel
+        $lstack.Margin = New-Object System.Windows.Thickness(0, 12, 0, 0)
+        foreach ($lk in $ll) {
+            $lb = New-Object System.Windows.Controls.Button
+            $lb.Tag = $lk; $lb.HorizontalContentAlignment = 'Left'; $lb.HorizontalAlignment = 'Left'
+            $lb.Margin = New-Object System.Windows.Thickness(0, 0, 8, 6); $lb.MaxWidth = 610
+            Set-ButtonStyle $lb 'Secondary'
+            $lb.Padding = New-Object System.Windows.Thickness(14, 8, 14, 8)
+            $li = New-Object System.Windows.Controls.StackPanel
+            $lt1 = New-Object System.Windows.Controls.TextBlock
+            $lt1.Text = [string]$lk.Text; $lt1.FontSize = 14; $lt1.FontWeight = 'SemiBold'; $lt1.Foreground = Get-Brush 'Foreground'
+            [void]$li.Children.Add($lt1)
+            $lt2 = New-Object System.Windows.Controls.TextBlock
+            $lt2.Text = [string]$lk.Target; $lt2.FontSize = 12; $lt2.TextWrapping = 'Wrap'; $lt2.Foreground = Get-Brush 'Muted'
+            $lt2.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
+            [void]$li.Children.Add($lt2)
+            $lb.Content = $li
+            [System.Windows.Automation.AutomationProperties]::SetName($lb, ([string]$lk.Text + ', ' + [string]$lk.Target))
+            $lb.add_Click({ param($s, $e) Invoke-LinkOpen $s.Tag })
+            [void]$lstack.Children.Add($lb)
+        }
+        [void]$sp.Children.Add($lstack)
     }
     # One click handler for every button of the dialog (answer boxes and the normal buttons).
     $onClick = {
@@ -325,7 +356,7 @@ function New-DialogWindow {
     $cl = @($Choices)
     if ($cl.Count -gt 0) {
         $scroll = New-Object System.Windows.Controls.ScrollViewer
-        $scroll.VerticalScrollBarVisibility = 'Auto'; $scroll.MaxHeight = 330
+        $scroll.VerticalScrollBarVisibility = 'Auto'; $scroll.MaxHeight = [Math]::Max(150, [Math]::Min(330, [System.Windows.SystemParameters]::WorkArea.Height - 360))
         $scroll.Margin = New-Object System.Windows.Thickness(0, 12, 0, 0)
         $stack = New-Object System.Windows.Controls.StackPanel
         $ci = 0
@@ -437,7 +468,7 @@ function Show-Dialog {
     # (case-sensitive), so the approval is the operator's own typing, never a button alone.
     param(
         [string]$Id, [string]$Title, [string]$Message, [string]$Detail = '', $Buttons,
-        $Checks = @(), [switch]$TextInput, [string]$InputLabel = '', [string]$InputDefault = '', [string]$TypeWord = '', $Inputs = @(), $Choices = @()
+        $Checks = @(), [switch]$TextInput, [string]$InputLabel = '', [string]$InputDefault = '', [string]$TypeWord = '', $Inputs = @(), $Choices = @(), $Links = @()
     )
     if ($script:TestMode) {
         $t = Get-TestAnswer $Id
@@ -447,6 +478,9 @@ function Show-Dialog {
         foreach ($c in @($Checks)) { $ticked[[string](Get-GuiProp $c 'Key' '')] = [bool](Get-GuiProp $c 'Checked' $false) }
         $tc = Get-GuiProp $t 'Checks' $null
         if ($tc) { foreach ($p in $tc.PSObject.Properties) { $ticked[$p.Name] = [bool]$p.Value } }
+        # Test hook: "Clicks": [ "<link button text>" ] presses link buttons (they never answer the question).
+        $tclicks = Get-GuiProp $t 'Clicks' $null
+        if ($tclicks) { foreach ($cn in @($tclicks)) { foreach ($lk in @($Links)) { if ([string]$lk.Text -eq [string]$cn) { Invoke-LinkOpen $lk } } } }
         $typed = @{}
         foreach ($in in @($Inputs)) { $typed[[string](Get-GuiProp $in 'Key' '')] = [string](Get-GuiProp $in 'Default' '') }
         $tt = Get-GuiProp $t 'Texts' $null
@@ -454,7 +488,7 @@ function Show-Dialog {
         return [pscustomobject]@{ Value = [string](Get-GuiProp $t 'Value' ''); Checks = $ticked; Text = [string](Get-GuiProp $t 'Text' ''); Texts = $typed }
     }
     $script:DlgValue = $null; $script:DlgChecks = @{}; $script:DlgText = $null; $script:DlgTexts = @{}
-    $w = New-DialogWindow -Title $Title -Message $Message -Detail $Detail -Buttons $Buttons -Checks $Checks -TextInput:$TextInput -InputLabel $InputLabel -InputDefault $InputDefault -TypeWord $TypeWord -Inputs $Inputs -Choices $Choices
+    $w = New-DialogWindow -Title $Title -Message $Message -Detail $Detail -Buttons $Buttons -Checks $Checks -TextInput:$TextInput -InputLabel $InputLabel -InputDefault $InputDefault -TypeWord $TypeWord -Inputs $Inputs -Choices $Choices -Links $Links
     $script:InDialog = $true
     try { [void]$w.ShowDialog() } finally { $script:InDialog = $false }
     if ($null -eq $script:DlgValue) { return $null }
@@ -470,6 +504,32 @@ function Get-RecentConsole {
     return (($lines[($lines.Count - $take)..($lines.Count - 1)]) -join "`r`n")
 }
 
+function Get-StepNote {
+    # One plain sentence for a finished step. The exit code is only mentioned when something went wrong.
+    param($O)
+    $word = switch ([string]$O.Status) { 'Done' { 'done' } 'Warn' { 'finished with a warning' } 'Failed' { 'failed' } 'Alert' { 'needs your attention' } default { 'finished' } }
+    $t = 'Step ' + $O.StepId + ' ' + $word
+    if ($O.Message) { $t += ': ' + $O.Message }
+    elseif ($O.Status -eq 'Done') { $t += '.' }
+    if ($O.Status -ne 'Done' -and [int]$O.ExitCode -ne 0 -and $t -notmatch 'exit \d+') { $t += ' (exit code ' + $O.ExitCode + ')' }
+    return $t
+}
+
+function Invoke-LinkOpen {
+    # A link button of a dialog: opens the page or folder and leaves the dialog (and the question) as it is.
+    param($Link)
+    if (Open-GuiLink -Link $Link) { Add-ConsoleNote ('You clicked: ' + [string]$Link.Text + '.') }
+    else { Add-ConsoleNote ('That link could not be opened: ' + [string]$Link.Text + '.') }
+}
+
+function Send-PromptAnswer {
+    # Sends the operator's answer and says what it was, in words, once. The exact line goes to the log file only.
+    param($Child, [AllowEmptyString()][string]$Text, [string]$Said)
+    Send-GuiAnswer -Child $Child -Text $Text
+    Write-GuiLogText ('(sent to the tool: ' + $(if ($Text -eq '') { 'an empty line' } else { $Text }) + ')')
+    if ($Said) { Add-ConsoleNote $Said }
+}
+
 function Resolve-Prompt {
     # A script is waiting on Read-Host. Shows the dialog that names what is being asked and sends
     # the operator's own answer. The dialog's text and buttons come from steps.json "Prompts".
@@ -478,9 +538,9 @@ function Resolve-Prompt {
     if ($Pending.Kind -eq 'Unknown') {
         $r = Show-Dialog -Id 'Unknown' -Title 'The tool is waiting for an answer' -Message ('The tool is waiting for an answer:' + "`r`n`r`n" + 'Type an answer and Send, or close this box to send an empty line (the tool''s own default). Choose "This is not a question" only if the tool is still working; this box comes back after a minute if it is still waiting.') -Detail $Pending.Text -TextInput -Buttons @(
             @{ Text = 'Send'; Value = 'send' }, @{ Text = 'This is not a question'; Value = 'skip' })
-        if ($r -and $r.Value -eq 'skip') { Set-GuiPromptDismissed -Child $child -Text $Pending.Text; Add-ConsoleNote 'Marked as not a question; the tool keeps running.' }
-        elseif ($r -and $r.Value -eq 'send') { Send-GuiAnswer -Child $child -Text $r.Text; Add-ConsoleNote 'Answer sent to the tool.' }
-        else { Send-GuiAnswer -Child $child -Text ''; Add-ConsoleNote 'Box closed: sent an empty line, the tool''s own default.' }
+        if ($r -and $r.Value -eq 'skip') { Set-GuiPromptDismissed -Child $child -Text $Pending.Text; Add-ConsoleNote 'You said this is not a question. The step keeps running.' }
+        elseif ($r -and $r.Value -eq 'send') { Send-PromptAnswer -Child $child -Text $r.Text -Said ('You answered: ' + $(if ($r.Text) { $r.Text } else { '(nothing)' }) + '.') }
+        else { Send-PromptAnswer -Child $child -Text '' -Said 'You closed the box, so the tool used its own default answer.' }
         return
     }
     $row = $Pending.Row
@@ -496,8 +556,12 @@ function Resolve-Prompt {
     $detailLines = [int](Get-GuiProp $row 'DetailLines' 0)
     $inputLabel = ''
     $dialogMessage = [string](Get-GuiProp $row 'Message' $Pending.Text)
+    $consoleLines = @($ui.ConsoleBox.Text -split "`r?`n")
+    # "Links": a page or a folder the tool printed on its own line becomes a button that opens it (not an answer).
+    $linkSpec = Get-GuiProp $row 'Links' $null
+    $links = @()
+    if ($linkSpec) { $links = @(Get-GuiLinks -Lines $consoleLines -Links $linkSpec -FromLines ([int](Get-GuiProp $row 'LinksFromLines' 40))) }
     if ($choiceSpec) {
-        $consoleLines = @($ui.ConsoleBox.Text -split "`r?`n")
         $choices = @(Get-GuiChoices -Lines $consoleLines -Pattern ([string](Get-GuiProp $choiceSpec 'Pattern' '')) -FromLines ([int](Get-GuiProp $choiceSpec 'FromLines' 40)))
         if ($choices.Count -gt 0) {
             foreach ($c in $choices) { $choiceBoxes += @{ Label = $c.Label; Detail = $c.Detail } }
@@ -510,19 +574,26 @@ function Resolve-Prompt {
     }
     $r = Show-Dialog -Id ([string]$row.Id) -Title ([string](Get-GuiProp $row 'Title' 'The tool asks')) `
         -Message $dialogMessage -Detail (Get-RecentConsole $detailLines) `
-        -Buttons $buttons -TextInput:([bool](Get-GuiProp $row 'Input' $false)) -InputLabel $inputLabel -TypeWord $word -Choices $choiceBoxes
+        -Buttons $buttons -TextInput:([bool](Get-GuiProp $row 'Input' $false)) -InputLabel $inputLabel -TypeWord $word -Choices $choiceBoxes -Links $links
     if ($r -and $r.Value -match '^c(\d+)$' -and [int]$Matches[1] -lt $choices.Count) {
         # A box was clicked: its own answer goes to the script, exactly as a button would.
         $pick = $choices[[int]$Matches[1]]
-        Send-GuiAnswer -Child $child -Text ([string]$pick.Send)
-        Add-ConsoleNote ('Chose: ' + $pick.Label + $(if ($pick.Detail) { ' (' + $pick.Detail + ')' } else { '' }))
+        Send-PromptAnswer -Child $child -Text ([string]$pick.Send) -Said ('You chose: ' + $pick.Label + $(if ($pick.Detail) { ' (' + $pick.Detail + ')' } else { '' }) + '.')
         return
     }
     $idx = $null; $typed = ''
     if ($r) { $idx = $r.Value; $typed = [string]$r.Text }
     $s = Resolve-GuiPromptSend -Row $row -ButtonIndex $idx -Typed $typed
     if ($s.Approved -and [bool](Get-GuiProp $row 'Lock' $false)) { $script:CloseLock = $true }
-    Send-GuiAnswer -Child $child -Text $s.Send
+    $said = 'You closed the box, so nothing was approved.'
+    $bs = @(ConvertTo-GuiItems $row.Buttons)
+    if ($null -ne $idx -and [int]$idx -ge 0 -and [int]$idx -lt $bs.Count) {
+        $bb = $bs[[int]$idx]
+        $said = 'You chose: ' + [string]$bb.Text + '.'
+        if ($typed -and [string](Get-GuiProp $bb 'Send' '') -eq '{Typed}' -and -not $word) { $said = 'You typed: ' + $typed + '.' }
+        if (-not $s.Approved -and $word -and [bool](Get-GuiProp $bb 'NeedsWord' $false)) { $said = 'The word was not typed exactly, so nothing was approved.' }
+    }
+    Send-PromptAnswer -Child $child -Text $s.Send -Said $said
 }
 
 function Resolve-Ask {
@@ -546,7 +617,7 @@ function Resolve-Ask {
     $sets = [string](Get-GuiProp $def 'Sets' '')
     if ($sets) { $vals[$sets] = $accepted }
     Set-GuiAnswer -Session $script:Session -Ask $A.Ask -Values $vals
-    Add-ConsoleNote ('Answer to "' + [string](Get-GuiProp $def 'Title' $A.Ask) + '": ' + $(if ($accepted) { 'accepted' } else { 'declined' }) + '.')
+    Add-ConsoleNote $(if ($accepted) { 'You answered: ' + [string](Get-GuiProp $def 'Title' $A.Ask) + '.' } else { 'You cancelled: ' + [string](Get-GuiProp $def 'Title' $A.Ask) + '.' })
 }
 
 # ---- panels ------------------------------------------------------------------------------------
@@ -601,7 +672,10 @@ function Show-RunSummary {
         [void]$row.Children.Add($lbl)
         # A read-only box, so the value can be selected and copied.
         $val = New-Object System.Windows.Controls.TextBox
-        $val.Text = $it.Value; $val.IsReadOnly = $true; $val.BorderThickness = New-Object System.Windows.Thickness(0)
+        # A file or folder shows as "Ready" (its full path is the tooltip); the Open button is the way in.
+        $val.Text = $(if ($it.Path) { 'Ready. Click Open to see it.' } else { $it.Value })
+        if ($it.Path) { $val.ToolTip = $it.Path }
+        $val.IsReadOnly = $true; $val.BorderThickness = New-Object System.Windows.Thickness(0)
         $val.Background = [System.Windows.Media.Brushes]::Transparent; $val.Foreground = Get-Brush $it.Tone; $val.TextWrapping = 'Wrap'; $val.VerticalAlignment = 'Center'
         [void]$row.Children.Add($val)
         [void]$ui.CardsHost.Children.Add($row)
@@ -630,7 +704,7 @@ function Set-PreviewMode {
 function Save-Session {
     if (-not (Save-GuiSession $script:Session) -and -not $script:SessionWriteWarned) {
         $script:SessionWriteWarned = $true
-        Add-ConsoleNote 'Could not write gui-session.json in the run folder (display data only; the run is not affected).'
+        Add-ConsoleNote 'The window could not save its notes file in the run folder. The run itself is not affected.'
     }
 }
 
@@ -685,11 +759,13 @@ function Move-Next {
         $ui.Busy.IsIndeterminate = $true
         # A step marked "Destructive" in steps.json cannot be closed while it runs.
         $script:CloseLock = [bool]$a.Destructive
-        Add-ConsoleLines @('', ('=== Step ' + $a.StepId + ': ' + $a.Title + ' ==='), ('> ' + [IO.Path]::GetFileName($a.ScriptPath) + ' ' + (ConvertTo-GuiArgString $a.Args)))
+        # A short heading on screen (Get-GuiStepLines finds the start of a step by it); the exact command goes to the log file only.
+        Add-ConsoleLines @('', ('Step ' + $a.StepId + ' - ' + $a.Title))
+        Write-GuiLogText ('(command: ' + [IO.Path]::GetFileName($a.ScriptPath) + ' ' + (ConvertTo-GuiArgString $a.Args) + ')')
         try {
             $script:Child = Start-GuiChild -ScriptPath $a.ScriptPath -ArgumentList $a.Args -WorkingDirectory $script:Session.ToolRoot
         } catch {
-            Add-ConsoleNote ('Could not start ' + $a.ScriptPath + ': ' + $_.Exception.Message)
+            Add-ConsoleNote ('This step could not be started: ' + $_.Exception.Message)
             [void](Complete-GuiAction -Session $script:Session -Action $a -ExitCode 1 -Message $_.Exception.Message)
             $script:Action = $null
             continue
@@ -757,10 +833,10 @@ function Invoke-Tick {
         # A call marked "Retry": true may be run again when it fails. Nothing is recorded for the
         # failed attempt until the operator decides; the console keeps its output.
         if ([int]$u.ExitCode -ne 0 -and [bool](Get-GuiProp $a.Call 'Retry' $false)) {
-            $r = Show-Dialog -Id 'Retry' -Title ('Step ' + $a.StepId + ' did not finish cleanly') -Message ('"' + $a.Title + '" ended with exit code ' + $u.ExitCode + '. See the console output for why. Run this step again, or continue with the next one?') -Buttons @(
+            $r = Show-Dialog -Id 'Retry' -Title ('Step ' + $a.StepId + ' did not finish cleanly') -Message ('"' + $a.Title + '" did not finish cleanly. The console shows why. Run this step again, or continue with the next one?') -Buttons @(
                 @{ Text = 'Run it again'; Value = 'retry' }, @{ Text = 'Continue'; Value = 'continue' })
             if ($r -and $r.Value -eq 'retry') {
-                Add-ConsoleLines @('', ('=== Step ' + $a.StepId + ': ' + $a.Title + ' (again) ==='))
+                Add-ConsoleLines @('', ('Step ' + $a.StepId + ' - ' + $a.Title + ' (again)'))
                 $script:Child = Start-GuiChild -ScriptPath $a.ScriptPath -ArgumentList $a.Args -WorkingDirectory $script:Session.ToolRoot
                 $script:CloseLock = [bool]$a.Destructive
                 return
@@ -769,7 +845,7 @@ function Invoke-Tick {
         $o = Complete-GuiAction -Session $script:Session -Action $a -ExitCode ([int]$u.ExitCode)
         $script:Child = $null
         $script:Action = $null
-        Add-ConsoleNote ('Step ' + $o.StepId + ' ended with exit code ' + $o.ExitCode + ' (' + $o.Status + ')' + $(if ($o.Message) { ': ' + $o.Message } else { '' }))
+        Add-ConsoleNote (Get-StepNote $o)
         Save-Session
         Update-Stepper
         Update-HeaderButtons
@@ -887,7 +963,7 @@ $timer.Interval = [TimeSpan]::FromMilliseconds(250)
 $timer.add_Tick({
         try { Invoke-Tick }
         catch {
-            try { Add-ConsoleNote ('GUI error: ' + $_.Exception.Message) } catch { }
+            try { Add-ConsoleNote ('The window had a problem: ' + $_.Exception.Message) } catch { }
             Write-GuiError $_.ToString()
         }
     })
@@ -938,7 +1014,8 @@ function Update-CompactLayout {
         $script:Compact.Width = $narrow
     }
     if ($script:Compact.Height -ne $short) {
-        $ui.RowConsole.Height = New-Object System.Windows.GridLength $(if ($short) { 88 } else { 170 })
+        $ui.RowConsole.Height = New-Object System.Windows.GridLength $(if ($short) { 170 } else { 220 })
+        $ui.ConsoleBox.FontSize = $(if ($short) { 13 } else { 14 })
         $ui.RootGrid.Margin = $(if ($short) { New-Object System.Windows.Thickness(10, 8, 10, 4) } else { New-Object System.Windows.Thickness(16, 16, 16, 8) })
         $ui.HeaderCard.Padding = $(if ($short) { New-Object System.Windows.Thickness(14, 6, 14, 6) } else { New-Object System.Windows.Thickness(18, 12, 18, 12) })
         $ui.TitleText.FontSize = $(if ($short) { 16 } else { 19 })

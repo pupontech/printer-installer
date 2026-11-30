@@ -596,7 +596,7 @@ function Start-GuiChild {
         Tail = ''; ErrTail = ''
         PendingLines = (New-Object System.Collections.ArrayList)
         StartedUtc = (Get-Date).ToUniversalTime(); LastOutputUtc = (Get-Date).ToUniversalTime(); ExitedUtc = $null
-        DismissedTail = ''; DismissedUtc = $null; Finished = $false; ExitCode = $null
+        DismissedTail = ''; DismissedUtc = $null; Finished = $false; ExitCode = $null; EchoPending = ''; LastSent = ''
     }
 }
 
@@ -608,7 +608,15 @@ function Add-GuiChildText {
     $prefix = ''
     if ($IsError) { $combined = $Child.ErrTail + $Text; $prefix = '[stderr] ' } else { $combined = $Child.Tail + $Text }
     $parts = $combined.Split([char]"`n")
-    for ($i = 0; $i -lt $parts.Length - 1; $i++) { [void]$Child.PendingLines.Add($prefix + $parts[$i]) }
+    for ($i = 0; $i -lt $parts.Length - 1; $i++) {
+        $one = $parts[$i]
+        if (-not $IsError) {
+            # The console may echo the answer we just sent as a bare line ("y"): show it once, not twice.
+            if ($Child.EchoPending -ne '' -and $one.Trim() -ceq $Child.EchoPending) { $Child.EchoPending = ''; continue }
+            if ($one.Trim() -ne '') { $Child.EchoPending = '' }
+        }
+        [void]$Child.PendingLines.Add($prefix + $one)
+    }
     if ($IsError) { $Child.ErrTail = $parts[$parts.Length - 1] } else { $Child.Tail = $parts[$parts.Length - 1] }
 }
 
@@ -663,7 +671,10 @@ function Send-GuiAnswer {
     $s = $Child.Process.StandardInput.BaseStream
     $s.Write($bytes, 0, $bytes.Length)
     $s.Flush()
-    [void]$Child.PendingLines.Add('[GUI sent answer: ' + $(if ($Text -eq '') { '(empty line)' } else { $Text }) + ']')
+    # Nothing is added to the screen here: the window says what the operator chose, in words. The exact
+    # line sent is kept in LastSent (the window writes it to its log file only).
+    $Child.LastSent = $Text
+    $Child.EchoPending = $Text.Trim()
     $Child.Tail = ''
     $Child.LastOutputUtc = (Get-Date).ToUniversalTime()
 }
@@ -712,6 +723,20 @@ function Get-GuiPendingPrompt {
     return [pscustomobject]@{ Kind = 'Unknown'; Row = $null; Text = $t }
 }
 
+function Get-GuiStepLines {
+    # The console lines printed since the current step's heading ("Step 4 - Decide the plan"), at most the last
+    # FromLines of them: the one line source Choices and Links read. No WPF types.
+    param([string[]]$Lines, [int]$FromLines = 40)
+    if ($null -eq $Lines) { return @() }
+    $all = @($Lines)
+    $start = 0
+    for ($i = 0; $i -lt $all.Count; $i++) { if (([string]$all[$i]) -match '^Step \S+ - ') { $start = $i + 1 } }
+    $slice = @()
+    if ($start -lt $all.Count) { $slice = @($all[$start..($all.Count - 1)]) }
+    if ($FromLines -gt 0 -and $slice.Count -gt $FromLines) { $slice = @($slice[($slice.Count - $FromLines)..($slice.Count - 1)]) }
+    return $slice
+}
+
 function Get-GuiChoices {
     # "Choices" of a prompt row: the console lines printed since the step started (up to the question) are
     # matched against a regex with named groups send / label / detail; each match is one clickable box.
@@ -720,12 +745,7 @@ function Get-GuiChoices {
     param([string[]]$Lines, [string]$Pattern, [int]$FromLines = 40)
     $out = @()
     if ([string]::IsNullOrEmpty($Pattern) -or $null -eq $Lines) { return $out }
-    $all = @($Lines)
-    $start = 0
-    for ($i = 0; $i -lt $all.Count; $i++) { if (([string]$all[$i]).StartsWith('=== Step')) { $start = $i + 1 } }
-    $slice = @()
-    if ($start -lt $all.Count) { $slice = @($all[$start..($all.Count - 1)]) }
-    if ($FromLines -gt 0 -and $slice.Count -gt $FromLines) { $slice = @($slice[($slice.Count - $FromLines)..($slice.Count - 1)]) }
+    $slice = @(Get-GuiStepLines -Lines $Lines -FromLines $FromLines)
     try { $re = New-Object System.Text.RegularExpressions.Regex($Pattern) } catch { return $out }
     $cur = @(); $last = @()
     foreach ($l in $slice) {
@@ -741,6 +761,66 @@ function Get-GuiChoices {
     }
     if ($cur.Count -gt 0) { return $cur }
     return $last
+}
+
+function Test-GuiLinkTarget {
+    # The only things the window will ever open: an https address with no spaces or quotes, or a folder that exists.
+    param([string]$Kind, [string]$Target)
+    if ([string]::IsNullOrWhiteSpace($Target)) { return $false }
+    if ($Kind -eq 'Url') { return ($Target -match '^https://[^\s"<>|^]+$') }
+    if ($Kind -eq 'Folder') {
+        if ($Target.IndexOf('"') -ge 0) { return $false }
+        return (Test-Path -LiteralPath $Target -PathType Container)
+    }
+    return $false
+}
+
+function Get-GuiLinks {
+    # "Links" of a prompt row: [ { Pattern (named group url or path), Text, Kind = Url | Folder } ]. Each console
+    # line since the step started that matches AND passes Test-GuiLinkTarget gives one button. Duplicates are
+    # dropped. An unsafe address, a folder that does not exist, an invalid pattern: no button (no error).
+    param([string[]]$Lines, $Links, [int]$FromLines = 40)
+    $out = @()
+    if ($null -eq $Lines -or $null -eq $Links) { return $out }
+    $slice = @(Get-GuiStepLines -Lines $Lines -FromLines $FromLines)
+    $seen = @{}
+    foreach ($spec in @(ConvertTo-GuiItems $Links)) {
+        $kind = [string](Get-GuiProp $spec 'Kind' 'Url')
+        $text = [string](Get-GuiProp $spec 'Text' 'Open')
+        try { $re = New-Object System.Text.RegularExpressions.Regex([string](Get-GuiProp $spec 'Pattern' '')) } catch { continue }
+        foreach ($l in $slice) {
+            $m = $re.Match(([string]$l).TrimEnd("`r"))
+            if (-not $m.Success) { continue }
+            $target = ''
+            if ($m.Groups['url'].Success) { $target = $m.Groups['url'].Value.Trim() }
+            elseif ($m.Groups['path'].Success) { $target = $m.Groups['path'].Value.Trim() }
+            if (-not (Test-GuiLinkTarget -Kind $kind -Target $target)) { continue }
+            $key = $kind + '|' + $target
+            if ($seen.ContainsKey($key)) { continue }
+            $seen[$key] = $true
+            $out += [pscustomobject]@{ Text = $text; Kind = $kind; Target = $target }
+        }
+    }
+    return $out
+}
+
+$script:LinkLauncher = $null
+function Set-GuiLinkLauncher {
+    # Tests only: replaces the real launcher with a scriptblock that receives ($FilePath, $Arguments).
+    param($Launcher)
+    $script:LinkLauncher = $Launcher
+}
+
+function Open-GuiLink {
+    # explorer.exe with the quoted target. The window runs elevated, and explorer.exe hands the address to the
+    # signed-in user's running shell, so the page opens in the normal, NOT elevated, browser (Start-Process on a
+    # URL would start the browser with administrator rights). Re-checks the target; returns $true when launched.
+    param($Link)
+    $kind = [string](Get-GuiProp $Link 'Kind' ''); $target = [string](Get-GuiProp $Link 'Target' '')
+    if (-not (Test-GuiLinkTarget -Kind $kind -Target $target)) { return $false }
+    $args1 = '"' + $target + '"'
+    if ($null -ne $script:LinkLauncher) { & $script:LinkLauncher 'explorer.exe' $args1; return $true }
+    try { Start-Process -FilePath 'explorer.exe' -ArgumentList $args1; return $true } catch { return $false }
 }
 
 function Set-GuiPromptDismissed {
@@ -794,4 +874,4 @@ Export-ModuleMember -Function `
     Get-GuiNextAction, Get-GuiAsk, Set-GuiAnswer, Update-GuiCapture, Complete-GuiAction, Get-GuiFinalStatus, Get-GuiResultItems, `
     Set-GuiConsoleEncoding, Restore-GuiConsoleEncoding, `
     Start-GuiChild, Update-GuiChild, Send-GuiAnswer, Stop-GuiChild, `
-    Get-GuiPromptTable, Get-GuiPendingPrompt, Get-GuiChoices, Set-GuiPromptDismissed, Resolve-GuiPromptSend, Save-GuiSession
+    Get-GuiPromptTable, Get-GuiPendingPrompt, Get-GuiStepLines, Get-GuiChoices, Test-GuiLinkTarget, Get-GuiLinks, Set-GuiLinkLauncher, Open-GuiLink, Set-GuiPromptDismissed, Resolve-GuiPromptSend, Save-GuiSession

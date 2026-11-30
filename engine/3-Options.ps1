@@ -10,7 +10,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'PrinterInstaller.Common.psm1') -Force -DisableNameChecking
 
-if (-not $RunRoot) { Exit-Pi -Code BadInput -Message '3-Options: -RunRoot is required.' }
+if (-not $RunRoot) { Exit-Pi -Code BadInput -Message 'The installer was started without a run folder.' }
 $RunRoot = Initialize-PiRun -RunRoot $RunRoot -Stage '3-Options'
 
 # Fallback support pages, used only when the vendor has no catalog file or no SupportUrlTemplate.
@@ -63,7 +63,7 @@ function Expand-Model {
 try {
     $device = Read-PiJson -Path (Join-Path $RunRoot 'device.json')
     $pc = Read-PiJson -Path (Join-Path $RunRoot 'pc.json')
-    if ($null -eq $device -or $null -eq $pc) { Exit-Pi -Code BadInput -Message 'device.json or pc.json is missing or not valid. Run stage 2 first.' }
+    if ($null -eq $device -or $null -eq $pc) { Exit-Pi -Code BadInput -Message 'The printer has not been identified yet. Run the printer check first.' }
     $policy = Get-PiPolicy
 
     $vendor = [string](Get-PiProp $device 'Vendor' 'other')
@@ -76,6 +76,8 @@ try {
     $scan = Get-PiProp $device 'Scan'
     $ports = Get-PiProp $device 'PortsOpen'
     $isMfp = [bool](Get-PiProp $scan 'IsMultifunction' $false)
+    $vendorName = Get-PiVendorName $vendor
+    if (-not $vendorName) { $vendorName = 'the manufacturer' }
     $vport = Get-VendorPort $device
     $options = New-Object System.Collections.ArrayList
 
@@ -85,7 +87,7 @@ try {
     if ($vendor -ne 'other') {
         $catPath = Join-Path (Join-Path (Get-PiToolRoot) 'catalog') ($vendor + '.json')
         $catalog = Read-PiJson -Path $catPath
-        if ($null -eq $catalog) { Write-PiLog ('No catalog for {0} ({1}); continuing without it.' -f $vendor, $catPath) -Level Warn -Show }
+        if ($null -eq $catalog) { Write-PiLog ('No catalog for {0} ({1}); continuing without it.' -f $vendor, $catPath) -Level Warn }
     }
     if ($catalog) {
         $supportTemplate = [string](Get-PiProp $catalog 'SupportUrlTemplate' '')
@@ -120,14 +122,14 @@ try {
                 -Vendor $vendor -Source 'Catalog' -Port $port -Available $avail -Notes $notes -Package $pkg `
                 -RequiredByPrinter ([bool](Get-PiProp $pk 'RequiredByPrinter' $false))))
         }
-        Write-PiLog ('Catalog: {0} option(s) match {1}.' -f $options.Count, $model) -Show
+        Write-PiLog ('Catalog: {0} option(s) match {1}.' -f $options.Count, $model)
     }
 
     # ---- 2. live vendor lookup -----------------------------------------------------------------
     if (-not $NoLive -and $vendor -ne 'other') {
         $prov = Join-Path (Join-Path (Get-PiToolRoot) 'providers') ($vendor + '.ps1')
         if (Test-Path -LiteralPath $prov) {
-            Write-PiLog ('Live lookup on the {0} site ...' -f $vendor) -Show
+            Write-PiLog ('Checking {0}''s website for drivers...' -f $vendorName) -Show
             $job = $null
             try {
                 $job = Start-Job -ScriptBlock {
@@ -143,17 +145,19 @@ try {
                         if ($null -eq (Get-PiProp $o 'Id') -or $null -eq (Get-PiProp $o 'Method')) { continue }
                         [void]$options.Add($o)
                     }
-                    Write-PiLog ('Live lookup returned {0} option(s).' -f $live.Count) -Show
+                    Write-PiLog ('Live lookup returned {0} option(s).' -f $live.Count)
                 } else {
-                    Write-PiLog 'Live lookup took longer than 30 seconds and was skipped.' -Level Warn -Show
+                    Write-PiLog ('{0}''s website did not answer in time. Skipping it.' -f $vendorName) -Level Warn -Show
+                    Write-PiLog 'Live lookup took longer than 30 seconds and was skipped.' -Level Warn
                 }
             } catch {
-                Write-PiLog ('Live lookup failed and was skipped: ' + $_.Exception.Message) -Level Warn -Show
+                Write-PiLog ('Could not check {0}''s website. Skipping it.' -f $vendorName) -Level Warn -Show
+                Write-PiLog ('Live lookup failed and was skipped: ' + $_.Exception.Message) -Level Warn
             } finally {
                 if ($job) { Stop-Job -Job $job -ErrorAction SilentlyContinue; Remove-Job -Job $job -Force -ErrorAction SilentlyContinue }
             }
         } else {
-            Write-PiLog ('No provider for {0}; skipping live lookup.' -f $vendor) -Show
+            Write-PiLog ('No provider for {0}; skipping live lookup.' -f $vendor)
         }
     }
 
@@ -225,13 +229,27 @@ try {
     }
 
     Write-PiJson -Path (Join-Path $RunRoot 'options.json') -Object ([pscustomobject]@{ SchemaVersion = 1; Options = @($final) })
-    Write-PiLog ('{0} option(s) written to options.json:' -f $final.Count) -Level Ok -Show
+    Write-PiLog ('{0} option(s) written to options.json:' -f $final.Count)
+    $shown = @{}
+    $usable = New-Object System.Collections.ArrayList
     foreach ($o in $final) {
         $a = 'available'
         if (-not [bool](Get-PiProp $o 'Available' $true)) { $a = 'not available' }
-        Write-PiLog ('  {0,-6} {1,-18} {2,-8} {3} ({4})' -f (Get-PiProp $o 'Track'), (Get-PiProp $o 'Method'), (Get-PiProp $o 'Source'), (Get-PiProp $o 'Id'), $a) -Show
+        Write-PiLog ('  {0,-6} {1,-18} {2,-8} {3} ({4}) {5}' -f (Get-PiProp $o 'Track'), (Get-PiProp $o 'Method'), (Get-PiProp $o 'Source'), (Get-PiProp $o 'Id'), $a, (Get-PiProp $o 'Notes' ''))
+        if ([bool](Get-PiProp $o 'Available' $true)) {
+            $what = switch ([string](Get-PiProp $o 'Track' 'Print')) { 'Scan' { 'Scan' } 'Both' { 'Print and scan' } default { 'Print' } }
+            $line = ('  {0}: {1}' -f $what, (Get-PiOptionText $o))
+            if (-not $shown.ContainsKey($line)) { $shown[$line] = $true; [void]$usable.Add($line) }
+        }
+    }
+    if ($usable.Count -gt 0) {
+        Write-PiLog ('Ways to install this printer on this PC ({0}):' -f $usable.Count) -Level Ok -Show
+        foreach ($l in $usable) { Write-Host $l }
+    } else {
+        Write-PiLog 'No way to install this printer on this PC was found.' -Level Warn -Show
     }
     Exit-Pi -Code Ok
 } catch {
-    Exit-Pi -Code Error -Message ('3-Options failed: ' + $_.Exception.Message)
+    Write-PiLog ('3-Options failed: ' + $_.Exception.Message) -Level Error
+    Exit-Pi -Code Error -Message 'Could not work out the ways to install this printer. The details are in the run log.'
 }

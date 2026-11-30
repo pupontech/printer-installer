@@ -18,7 +18,7 @@ Import-Module (Join-Path $PSScriptRoot 'PrinterInstaller.Common.psm1') -Force -D
 Import-Module (Join-Path $PSScriptRoot 'Push.Helpers.psm1') -Force -DisableNameChecking
 
 try {
-    if (-not (Test-Path -LiteralPath $RecipeDir)) { Exit-Pi -Code BadInput -Message ('RecipeDir not found: ' + $RecipeDir) }
+    if (-not (Test-Path -LiteralPath $RecipeDir)) { Exit-Pi -Code BadInput -Message ('The install folder was not found: ' + $RecipeDir) }
     $RecipeDir = (Resolve-Path -LiteralPath $RecipeDir).ProviderPath.TrimEnd('\')
     [void](Initialize-PiRun -RunRoot (Split-Path -Parent $RecipeDir) -Stage 'Push-Recipe')
 
@@ -26,5 +26,6 @@ try {
     $r = Invoke-PiPush -RecipeDir $RecipeDir -Targets $Targets -Scan:$Scan -ApprovePrompt $approve
     Exit-Pi -Code $r.ExitName -Message $r.Message
 } catch {
-    Exit-Pi -Code Error -Message ('Push-Recipe failed: ' + $_.Exception.Message)
+    Write-PiLog ('Push-Recipe failed: ' + $_.Exception.Message) -Level Error
+    Exit-Pi -Code Error -Message 'Something unexpected went wrong while sending the printer to the other PCs. The details are in the log file in the run folder.'
 }
