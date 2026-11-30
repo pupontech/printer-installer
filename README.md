@@ -160,6 +160,7 @@ Tests (they change nothing on the PC):
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-HouseRules.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-Find.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-Decide.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-Install.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-Push.ps1

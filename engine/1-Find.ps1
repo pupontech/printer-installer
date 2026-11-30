@@ -11,29 +11,16 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'PrinterInstaller.Common.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'Discovery.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'Find.Helpers.psm1') -Force -DisableNameChecking
+
+# The exact question texts (CONTRACTS.md Prompts PickPrinter / NoPrinter; the window matches them byte for byte).
+$PickQuestion = 'Type the number of the printer to install, or its IP address (S to stop): '
+$NoneQuestion = "No printer was found. Type the printer's IP address or name (S to stop): "
 
 if (-not $RunRoot) { Exit-Pi -Code BadInput -Message '1-Find: -RunRoot is required.' }
 $RunRoot = Initialize-PiRun -RunRoot $RunRoot -Stage '1-Find'
 
-function New-FoundEntry {
-    param([string]$Connection, [string]$Address = '', [string]$HostName = '', [string]$SharePath = '',
-          [string]$UsbInstanceId = '', [string]$Manufacturer = '', [string]$Model = '', [string[]]$Sources = @())
-    $id = ''
-    if ($Connection -eq 'Network') { $id = 'net-' + $(if ($Address) { $Address } else { $HostName }) }
-    elseif ($Connection -eq 'Shared') { $id = 'shared-' + ($SharePath -replace '[^A-Za-z0-9]+', '-').Trim('-') }
-    else { $id = 'usb-' + $(if ($UsbInstanceId) { ($UsbInstanceId -replace '[^A-Za-z0-9]+', '-').Trim('-') } else { 'unplugged' }) }
-    return [pscustomobject]@{
-        Id = $id; Connection = $Connection; Address = $Address; HostName = $HostName; SharePath = $SharePath
-        UsbInstanceId = $UsbInstanceId; Manufacturer = $Manufacturer; Model = $Model; Sources = @($Sources)
-    }
-}
-
-function Get-FoundKey {
-    param($E)
-    if ($E.Connection -eq 'Network') { return ('net|' + $(if ($E.Address) { $E.Address } else { $E.HostName }).ToLowerInvariant()) }
-    if ($E.Connection -eq 'Shared') { return ('shared|' + $E.SharePath.ToLowerInvariant()) }
-    return ('usb|' + $E.UsbInstanceId.ToLowerInvariant())
-}
+# New-FoundEntry, Get-FoundKey, Get-PiServerQueueEntries and the picker live in Find.Helpers.psm1.
 
 $script:Found = New-Object System.Collections.ArrayList
 
@@ -105,7 +92,6 @@ function Get-EntryLabel {
     # the shape: number, dot, name, then ONE trailing "(...)". How it was found goes to the log only.
     param($E)
     $name = Get-EntryName $E
-    Write-PiLog ('found {0} via {1}' -f $name, (@($E.Sources) -join ', '))
     $name = $name.Replace('(', '').Replace(')', '')
     if ($E.Connection -eq 'Network') { return ('{0}   (network, {1})' -f $name, $E.Address) }
     if ($E.Connection -eq 'Shared') { return ('{0}   (shared, {1})' -f $name, $E.SharePath) }
@@ -119,6 +105,8 @@ try {
     if ($Target) {
         # --- a specific printer was named: no scan ---------------------------------------------
         Write-PiLog ('Target given: {0}' -f $Target) -Show
+        $tv = Test-PiTargetText $Target
+        if (-not $tv.Ok) { Exit-Pi -Code BadInput -Message ('-Target: ' + $tv.Reason) }
         if ($Target.Trim() -ieq 'usb') {
             $usb = @(Get-PiUsbPrinters)
             if ($usb.Count -gt 1) {
@@ -166,44 +154,36 @@ try {
             Write-PiLog ('Reading the queues on print server {0} ...' -f $PrintServer) -Show
             $sq = @(Get-PiExistingQueues -ComputerName $PrintServer)
             if ($sq.Count -eq 0) { Write-PiLog ('No queues read from {0} (unreachable, or no rights).' -f $PrintServer) -Level Warn -Show }
-            foreach ($q in $sq) {
-                if ($q.PortType -eq 'TcpIp' -and $q.HostAddress) {
-                    Add-Found (New-FoundEntry -Connection 'Network' -Address $q.HostAddress -Model (ConvertTo-PiModelName $q.DriverName) -Sources @('PrintServer'))
-                } elseif ($q.Shared -and $q.ShareName) {
-                    Add-Found (New-FoundEntry -Connection 'Shared' -HostName $PrintServer -SharePath ('\\{0}\{1}' -f $PrintServer, $q.ShareName) -Model (ConvertTo-PiModelName $q.DriverName) -Sources @('PrintServer'))
-                }
-            }
+            # Shared queues stay shared choices, one per share path (rule in Find.Helpers.psm1).
+            foreach ($e in @(Get-PiServerQueueEntries -Queues $sq -Server $PrintServer)) { Add-Found $e }
         }
     } else {
         Write-PiLog 'Scan skipped (-NoScan) and no -Target given.' -Show
     }
 
     # --- choose ------------------------------------------------------------------------------
-    if ($script:Found.Count -eq 1) {
+    # A named target that gave exactly one printer is used as it is (scripted runs). Anything else - a scan
+    # (even with one result: the printer wanted may be one the scan missed), "usb" with several devices, or
+    # nothing found - goes through the picker (boxes in the window, the typed field and Stop). A wrong answer
+    # re-asks with the same list: no new scan, no probe of the bad answer (Find.Helpers.psm1).
+    foreach ($e in $script:Found) { Write-PiLog ('found {0} via {1}' -f (Get-EntryLabel $e), (@($e.Sources) -join ', ')) }
+    if ($Target -and $script:Found.Count -eq 1) {
         $selected = 0
-        Write-PiLog ('One printer found: {0}' -f (Get-EntryLabel $script:Found[0])) -Level Ok -Show
-    } elseif ($script:Found.Count -gt 1) {
-        Write-Host ''
-        Write-Host 'Printers found:'
-        for ($i = 0; $i -lt $script:Found.Count; $i++) { Write-Host ('{0,3}. {1}' -f ($i + 1), (Get-EntryLabel $script:Found[$i])) }
-        Write-Host ''
-        $ans = Read-PiAnswer -Question 'Type the number of the printer to install, or its IP address (S to stop): '
-        if ($ans -ieq 's' -or -not $ans) { Exit-Pi -Code NeedsInput -Message 'Stopped: no printer chosen.' }
-        $n = 0
-        if ([int]::TryParse($ans, [ref]$n) -and $n -ge 1 -and $n -le $script:Found.Count) {
-            $selected = $n - 1
+    } else {
+        $labels = @(foreach ($e in $script:Found) { Get-EntryLabel $e })
+        $pick = Invoke-PiPrinterChoice -Labels $labels -PickQuestion $PickQuestion -NoneQuestion $NoneQuestion
+        if ($pick.Kind -eq 'Stop') {
+            if ($script:Found.Count -gt 0) { Exit-Pi -Code NeedsInput -Message 'Stopped: no printer chosen.' }
+            Exit-Pi -Code NeedsInput -Message 'Stopped: no printer found and none typed.'
+        }
+        if ($pick.Kind -eq 'Pick') {
+            $selected = [int]$pick.Index
         } else {
-            $typed = New-EntryFromTarget -Text $ans
+            $typed = New-EntryFromTarget -Text $pick.Text
             $key = Get-FoundKey $typed
             Add-Found $typed
             for ($i = 0; $i -lt $script:Found.Count; $i++) { if ((Get-FoundKey $script:Found[$i]) -eq $key) { $selected = $i } }
         }
-    } else {
-        Write-Host ''
-        $ans = Read-PiAnswer -Question "No printer was found. Type the printer's IP address or name (S to stop): "
-        if ($ans -ieq 's' -or -not $ans) { Exit-Pi -Code NeedsInput -Message 'Stopped: no printer found and none typed.' }
-        Add-Found (New-EntryFromTarget -Text $ans)
-        $selected = 0
     }
 
     $doc = [pscustomobject]@{ SchemaVersion = 1; Selected = $selected; Printers = @($script:Found.ToArray()) }

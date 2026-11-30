@@ -142,6 +142,19 @@ foreach ($row in (Get-GuiPromptTable $catalog)) {
             foreach ($line in ($src -split "`r?`n")) {
                 if (-not $line.Contains([string]$needle)) { continue }
                 if (($line -match 'Write-Host' -and $line -match '-NoNewline') -or $line -match 'Read-PiAnswer(Via)?\b' -or $line -match "'Ask'\s*@\{\s*Question\s*=") { $printed = $true }
+                # One hop (1-Find keeps its question texts and hands them to Find.Helpers.psm1): the text is
+                # assigned to $Var, the script passes "-Param $Var", and an engine module asks
+                # "Read-PiAnswer -Question $Param". Every link must be found, or the check fails.
+                $am = [regex]::Match($line, '^\s*\$(\w+)\s*=')
+                if (-not $printed -and $am.Success) {
+                    $var = $am.Groups[1].Value
+                    foreach ($pm in [regex]::Matches($src, '-(\w+)\s+\$' + $var + '\b')) {
+                        $param = $pm.Groups[1].Value
+                        foreach ($mod in @(Get-ChildItem -LiteralPath (Join-Path $ToolRoot 'engine') -Filter '*.psm1' -File)) {
+                            if ([IO.File]::ReadAllText($mod.FullName) -match ('Read-PiAnswer\s+-Question\s+\$' + $param + '\b')) { $printed = $true }
+                        }
+                    }
+                }
             }
             Check $printed ('prompt ' + $id + ': ' + $s + ' prints it (Write-Host -NoNewline / Read-PiAnswer)')
         }

@@ -124,6 +124,23 @@ All files carry `"SchemaVersion": 1`. Unknown extra fields are allowed; missing 
 For a USB printer not yet plugged in, `-Target usb` gives one entry with `Connection: Usb` and empty
 `UsbInstanceId`.
 
+How 1-Find builds and chooses the entries (2026-11-30; code in `engine\Find.Helpers.psm1`, tests in
+`tests\Test-Find.ps1`):
+
+- **Print server queues:** a SHARED queue is one `Shared` entry per share path (`\\srv\Color` and `\\srv\Mono`
+  stay two choices even when both print to one IP), also when the server reaches the printer over a TCP/IP
+  port. Only an UNSHARED server queue with a TCP/IP port gives a `Network` entry. A `Network` entry the scan
+  found for the same device stays as a separate choice.
+- **Choosing:** a `-Target` that gives exactly one entry is selected with no question (scripted runs). Every
+  other case asks: a scan (also with one result: the printer wanted may be one the scan missed), `-Target usb`
+  with several devices, and nothing found (NoPrinter).
+- **Answers:** a whole number is a list choice and is checked against the list before anything else; out of
+  range -> the reason, then the SAME list and question again (the window rebuilds its boxes from the last list
+  printed), no new scan, no probe. Typed targets are checked by `Test-PiTargetText` before any address
+  parsing: `usb`, `\\server\queue`, a dotted IPv4 with four parts, IPv6, or a host name; a bare number or a
+  partial address ("3", "10.5") is refused (`[Net.IPAddress]` would read them as 0.0.0.3 / 10.0.0.5). An
+  invalid `-Target` exits BadInput.
+
 ### device.json
 ```json
 { "SchemaVersion": 1, "Connection": "Network", "Address": "10.0.0.50", "HostName": "", "SharePath": "",
