@@ -1,0 +1,18 @@
+{
+    "IsElevated":  true,
+    "PsVersion":  "5.1",
+    "Architecture":  "x64",
+    "ExistingQueues":  [
+
+                       ],
+    "ComputerName":  "PC1",
+    "OsCaption":  "Microsoft Windows 11 Pro",
+    "OsBuild":  26100,
+    "RunningAs":  "PC1\\Admin",
+    "InstalledDrivers":  [
+
+                         ],
+    "ProtectedPrintMode":  true,
+    "SignedInUser":  "PC1\\Student",
+    "SchemaVersion":  1
+}

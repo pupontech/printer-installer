@@ -1,0 +1,86 @@
+{
+  "SchemaVersion": 1,
+  "Vendor": "kyocera",
+  "Manufacturer": "Kyocera",
+  "UpdatedAt": "2026-11-30",
+  "SupportUrlTemplate": "https://www.kyoceradocumentsolutions.us/en/support/downloads.html?q={Model}",
+  "Packages": [
+    {
+      "Id": "kyocera-kx-universal",
+      "Kind": "Universal",
+      "Track": "Print",
+      "Method": "VendorUniversal",
+      "ModelPatterns": [
+        "^(ECOSYS|TASKalfa)",
+        "^(FS|KM)-"
+      ],
+      "Url": "https://www.kyoceradocumentsolutions.us/content/dam/download-center-americas-cf/us/drivers/drivers/KX_Print_Driver_zip.download.zip",
+      "SupportUrl": "https://www.kyoceradocumentsolutions.com/support_product/index_en.html",
+      "FileName": "",
+      "InstallerType": "Zip",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "KX DRIVER for Universal Printing",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "KYOCERA Document Solutions Inc."
+      ],
+      "Notes": "Kyocera KX Driver (universal; US site lists KX Print Driver 8.7.0917 and KX V4 Driver 6.2.1623 as ZIPs). The zip holds Setup.exe (Kyocera Product Library, Express Install); no silent switches are documented in the Kyocera install guide, so stage the INF from the extracted zip instead. Url = the US download center's stable KX_Print_Driver_zip path (HEAD 200, application/zip, 2026-11-30; the file currently carries KX Driver 8.7.0917, ~240 MB). Source: Kyocera US download pages and Kyocera Australia driver-installation guide.",
+      "Verified": false
+    },
+    {
+      "Id": "kyocera-driveronly-model",
+      "Kind": "DriverOnly",
+      "Track": "Print",
+      "Method": "VendorDriverOnly",
+      "ModelPatterns": [
+        "^(ECOSYS|TASKalfa)"
+      ],
+      "Url": "",
+      "SupportUrl": "https://www.kyoceradocumentsolutions.us/en/support/downloads.html?q={Model}",
+      "FileName": "",
+      "InstallerType": "Zip",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "KYOCERA Document Solutions Inc."
+      ],
+      "Notes": "Model-specific KX driver zip from the model's Kyocera download page. Hand-off. Not every model needs it: the universal KX driver covers most ECOSYS/TASKalfa models.",
+      "Verified": false
+    },
+    {
+      "Id": "kyocera-twain-wia",
+      "Kind": "ScanDriver",
+      "Track": "Scan",
+      "Method": "VendorScanDriver",
+      "ModelPatterns": [
+        "^ECOSYS M[A]?\\d",
+        "^TASKalfa"
+      ],
+      "Url": "https://www.kyoceradocumentsolutions.us/content/dam/download-center-americas-cf/us/drivers/drivers/Kyocera_TWAIN_Driver_3_2_0512_exe.download.exe",
+      "SupportUrl": "https://www.kyoceradocumentsolutions.us/en/support/downloads.html?q={Model}",
+      "FileName": "",
+      "InstallerType": "Exe",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "KYOCERA Document Solutions Inc."
+      ],
+      "Notes": "Kyocera TWAIN / WIA scanner driver for MFPs (Kyocera Canada lists 'Kyocera TWAIN Driver_3.3.0216.exe', 2026, Windows 10/11 and Server 2016-2025). The driver has no scanning application of its own: a TWAIN/WIA aware program (e.g. Windows Fax and Scan) is needed. Url = US download center path (HEAD 200 on 2026-11-30, upload dated 2026-11-03); silent switches not confirmed.",
+      "Verified": false
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+    "Excluded":  [
+
+                 ],
+    "InputKinds":  [
+
+                   ],
+    "Params":  {
+                   "PrintOnly":  true
+               },
+    "Print":  {
+                  "Fallbacks":  [
+                                    "brother-universal-pcl",
+                                    "ipp",
+                                    "brother-handoff-print-mfc-l2750dw",
+                                    "builtin-pcl6"
+                                ],
+                  "Chosen":  "brother-driveronly-mfcl2750dw"
+              },
+    "Attempts":  4,
+    "Scan":  {
+                 "Fallbacks":  [
+
+                               ],
+                 "Chosen":  ""
+             }
+}

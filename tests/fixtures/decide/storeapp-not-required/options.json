@@ -1,0 +1,286 @@
+{
+    "Options":  [
+                    {
+                        "Source":  "Catalog",
+                        "RequiredByPrinter":  false,
+                        "Id":  "brother-driveronly-mfcl2750dw",
+                        "Track":  "Print",
+                        "Method":  "VendorDriverOnly",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "DriverOnly",
+                                        "InstallerType":  "Inf",
+                                        "Architectures":  [
+                                                              "x64",
+                                                              "ARM64"
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "Brother MFC-L2750DW series",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "TcpIp",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    },
+                    {
+                        "Source":  "Catalog",
+                        "RequiredByPrinter":  false,
+                        "Id":  "brother-universal-pcl",
+                        "Track":  "Print",
+                        "Method":  "VendorUniversal",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "Universal",
+                                        "InstallerType":  "Exe",
+                                        "Architectures":  [
+                                                              "x64"
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "Brother Laser Type1 Class Driver",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "TcpIp",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    },
+                    {
+                        "Source":  "Catalog",
+                        "RequiredByPrinter":  false,
+                        "Id":  "brother-scan-mfcl2750dw",
+                        "Track":  "Scan",
+                        "Method":  "VendorScanDriver",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "ScanDriver",
+                                        "InstallerType":  "Exe",
+                                        "Architectures":  [
+                                                              "ARM64"
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "None",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    },
+                    {
+                        "Source":  "Builtin",
+                        "RequiredByPrinter":  false,
+                        "Id":  "ipp",
+                        "Track":  "Print",
+                        "Method":  "Ipp",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "ClassDriver",
+                                        "InstallerType":  "None",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "Microsoft IPP Class Driver",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "Ipp",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    },
+                    {
+                        "Source":  "Builtin",
+                        "RequiredByPrinter":  false,
+                        "Id":  "driverless-scan",
+                        "Track":  "Scan",
+                        "Method":  "DriverlessScan",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "Driverless",
+                                        "InstallerType":  "None",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "None",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    },
+                    {
+                        "Source":  "Builtin",
+                        "RequiredByPrinter":  false,
+                        "Id":  "builtin-pcl6",
+                        "Track":  "Print",
+                        "Method":  "BuiltIn",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "ClassDriver",
+                                        "InstallerType":  "None",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "Microsoft PCL6 Class Driver",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "TcpIp",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    },
+                    {
+                        "Source":  "Builtin",
+                        "RequiredByPrinter":  false,
+                        "Id":  "windowsupdate",
+                        "Track":  "Print",
+                        "Method":  "WindowsUpdate",
+                        "Notes":  "Not automated yet.",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "WindowsUpdate",
+                                        "InstallerType":  "None",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "TcpIp",
+                        "Vendor":  "brother",
+                        "Available":  false
+                    },
+                    {
+                        "Source":  "Handoff",
+                        "RequiredByPrinter":  false,
+                        "Id":  "brother-handoff-print-mfc-l2750dw",
+                        "Track":  "Print",
+                        "Method":  "VendorDriverOnly",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "https://support.brother.com/x",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "DriverOnly",
+                                        "InstallerType":  "Auto",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "TcpIp",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    },
+                    {
+                        "Source":  "Handoff",
+                        "RequiredByPrinter":  false,
+                        "Id":  "brother-handoff-scan-mfc-l2750dw",
+                        "Track":  "Scan",
+                        "Method":  "VendorScanDriver",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "https://support.brother.com/x",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "ScanDriver",
+                                        "InstallerType":  "Auto",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "None",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    },
+                    {
+                        "Source":  "Catalog",
+                        "RequiredByPrinter":  false,
+                        "Id":  "brother-storeapp",
+                        "Track":  "Both",
+                        "Method":  "StoreApp",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "StoreApp",
+                                        "InstallerType":  "StoreApp",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "TcpIp",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    }
+                ],
+    "SchemaVersion":  1
+}

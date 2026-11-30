@@ -1,0 +1,36 @@
+{
+  "SchemaVersion": 1,
+  "PrintRanking": ["SharedQueue", "VendorDriverOnly", "VendorUniversal", "Ipp", "WindowsUpdate", "BuiltIn"],
+  "ScanRanking": ["VendorScanDriver", "DriverlessScan"],
+  "Rules": {
+    "SharedQueueWins": true,
+    "ProtectedPrintModeIppOnly": true,
+    "Arm64IppUnlessVendorArm64": true,
+    "UsbPlugAndPlay": true,
+    "NeverWsdPort": true,
+    "SuiteOnlyWhenNeeded": true,
+    "StoreAppOnlyWhenRequired": true
+  },
+  "MaxAttempts": 4,
+  "AllowedDomains": {
+    "hp": ["hp.com"],
+    "brother": ["brother.com", "brother.co.jp"],
+    "canon": ["canon.com", "canon-europe.com", "canon.co.uk", "usa.canon.com", "canon.jp", "asia.canon", "gdlp01.c-wss.com", "pdisp01.c-wss.com"],
+    "epson": ["epson.com", "epson.eu", "epson.co.uk", "epson.net", "epson.ca"],
+    "kyocera": ["kyoceradocumentsolutions.com", "kyoceradocumentsolutions.us", "kyoceradocumentsolutions.eu", "kyocera.com", "kyoceradocumentsolutions.ca", "kyoceradocumentsolutions.com.au"]
+  },
+  "Signers": {
+    "hp": ["HP Inc.", "HP Inc", "Hewlett-Packard Company", "Hewlett Packard"],
+    "brother": ["Brother Industries, Ltd.", "Brother Industries Ltd."],
+    "canon": ["Canon Inc.", "CANON INC.", "Canon Inc"],
+    "epson": ["Seiko Epson Corporation", "SEIKO EPSON CORPORATION"],
+    "kyocera": ["KYOCERA Document Solutions Inc.", "Kyocera Document Solutions Inc."],
+    "microsoft": ["Microsoft Windows", "Microsoft Corporation", "Microsoft Windows Hardware Compatibility Publisher"]
+  },
+  "Configure": {
+    "PaperSize": "A4",
+    "Duplex": "",
+    "SnmpStatusOff": true,
+    "QueueNameFormat": "{Manufacturer} {Model} ({Address})"
+  }
+}

@@ -1,0 +1,22 @@
+{
+    "Excluded":  [
+
+                 ],
+    "Print":  {
+                  "Fallbacks":  [
+                                    "brother-handoff-print-mfc-l2750dw",
+                                    "builtin-pcl6"
+                                ],
+                  "Chosen":  "ipp"
+              },
+    "Attempts":  3,
+    "Scan":  {
+                 "Fallbacks":  [
+                                   "brother-handoff-scan-mfc-l2750dw"
+                               ],
+                 "Chosen":  "driverless-scan"
+             },
+    "InputKinds":  [
+
+                   ]
+}

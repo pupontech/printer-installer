@@ -1,0 +1,22 @@
+{
+    "Excluded":  [
+
+                 ],
+    "Print":  {
+                  "Fallbacks":  [
+                                    "ipp",
+                                    "builtin-pcl6"
+                                ],
+                  "Chosen":  "brother-driveronly-mfcl2750dw"
+              },
+    "Attempts":  3,
+    "Scan":  {
+                 "Fallbacks":  [
+
+                               ],
+                 "Chosen":  ""
+             },
+    "InputKinds":  [
+
+                   ]
+}

@@ -1,0 +1,165 @@
+{
+  "SchemaVersion": 1,
+  "Vendor": "hp",
+  "Manufacturer": "HP",
+  "UpdatedAt": "2026-11-30",
+  "SupportUrlTemplate": "https://support.hp.com/us-en/search?q={Model}",
+  "Packages": [
+    {
+      "Id": "hp-upd-pcl6-x64",
+      "Kind": "Universal",
+      "Track": "Print",
+      "Method": "VendorUniversal",
+      "ModelPatterns": [
+        "^(Color )?LaserJet",
+        "^(OfficeJet|PageWide|Neverstop)"
+      ],
+      "Url": "",
+      "SupportUrl": "https://support.hp.com/us-en/help/smartupd",
+      "FileName": "",
+      "InstallerType": "Auto",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "HP Universal Printing PCL 6",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "HP Inc."
+      ],
+      "RequiresCommandSet": "PCL",
+      "Notes": "HP Universal Print Driver PCL6 for Windows x64. HP UPD page: support.hp.com/us-en/help/smartupd (www.hp.com/go/upd is the documented short link but returned 404 when checked 2026-11-30; no stable direct file; HP versions the file name, e.g. upd-pcl6-x64-<version>.exe, and removes old builds). Package is a self-extracting exe holding an INF set; the hand-off path lets the technician drop the exe or the extracted folder. Silent switches NOT confirmed from an HP source (HP community mentions 'install.exe /infstage /q /h' for staging only); prefer extracting and staging the INF.",
+      "Verified": false
+    },
+    {
+      "Id": "hp-upd-ps-x64",
+      "Kind": "Universal",
+      "Track": "Print",
+      "Method": "VendorUniversal",
+      "ModelPatterns": [
+        "^(Color )?LaserJet"
+      ],
+      "Url": "",
+      "SupportUrl": "https://support.hp.com/us-en/help/smartupd",
+      "FileName": "",
+      "InstallerType": "Auto",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "HP Universal Printing PS",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "HP Inc."
+      ],
+      "RequiresCommandSet": "POSTSCRIPT",
+      "Notes": "HP Universal Print Driver PostScript for Windows x64, same download page and caveats as hp-upd-pcl6-x64. For printers that list POSTSCRIPT but not PCL.",
+      "Verified": false
+    },
+    {
+      "Id": "hp-driveronly-laserjet",
+      "Kind": "DriverOnly",
+      "Track": "Print",
+      "Method": "VendorDriverOnly",
+      "ModelPatterns": [
+        "^(Color )?LaserJet"
+      ],
+      "Url": "",
+      "SupportUrl": "https://support.hp.com/us-en/search?q={Model}",
+      "FileName": "",
+      "InstallerType": "Auto",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "HP Inc."
+      ],
+      "Notes": "Model-specific HP driver ('Basic Driver' / 'Full Software and Drivers' on the model's support page). HP's driver-only availability varies by model and the file URL is behind the support selector, so this is a hand-off entry. Source: support.hp.com model download pages.",
+      "Verified": false
+    },
+    {
+      "Id": "hp-suite-full-software",
+      "Kind": "Suite",
+      "Track": "Both",
+      "Method": "VendorSuite",
+      "ModelPatterns": [
+        "^(Color )?LaserJet",
+        "^(OfficeJet|PageWide|DeskJet|ENVY|Smart Tank|Neverstop)"
+      ],
+      "Url": "",
+      "SupportUrl": "https://support.hp.com/us-en/search?q={Model}",
+      "FileName": "",
+      "InstallerType": "Exe",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "HP Inc."
+      ],
+      "Notes": "HP Easy Start / 'Full Software and Drivers' for the model. On most HP multifunctions this is the only way to get the HP scan driver (WIA/Scan app) apart from HP Smart, so it is also the scan answer. Silent mode not documented by HP for this installer: it opens its own window.",
+      "Verified": false
+    },
+    {
+      "Id": "hp-smart-required",
+      "Kind": "StoreApp",
+      "Track": "Both",
+      "Method": "StoreApp",
+      "ModelPatterns": [
+        "^LaserJet (MFP )?M1(10|40)"
+      ],
+      "Url": "",
+      "SupportUrl": "https://support.hp.com/us-en/search?q=HP%20Smart",
+      "FileName": "",
+      "InstallerType": "StoreApp",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Microsoft Corporation"
+      ],
+      "RequiredByPrinter": true,
+      "Notes": "HP Smart (Microsoft Store). Set as required only for HP+ style models whose setup and scan need the app; the first pattern (M110/M140 LaserJet) is from memory of HP's setup guidance and NOT confirmed - check the model's HP page before trusting it.",
+      "Verified": false
+    },
+    {
+      "Id": "hp-smart-optional",
+      "Kind": "StoreApp",
+      "Track": "Both",
+      "Method": "StoreApp",
+      "ModelPatterns": [
+        "^(OfficeJet|DeskJet|ENVY|Smart Tank|LaserJet|Color LaserJet)"
+      ],
+      "Url": "",
+      "SupportUrl": "https://support.hp.com/us-en/search?q=HP%20Smart",
+      "FileName": "",
+      "InstallerType": "StoreApp",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Microsoft Corporation"
+      ],
+      "RequiredByPrinter": false,
+      "Notes": "HP Smart (Microsoft Store) as an optional way to scan and manage the printer. Not required for printing.",
+      "Verified": false
+    }
+  ]
+}

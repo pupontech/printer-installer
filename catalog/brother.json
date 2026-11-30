@@ -1,0 +1,164 @@
+{
+  "SchemaVersion": 1,
+  "Vendor": "brother",
+  "Manufacturer": "Brother",
+  "UpdatedAt": "2026-11-30",
+  "SupportUrlTemplate": "https://support.brother.com/g/b/productsearch.aspx?c=us&lang=en&q={Model}",
+  "Packages": [
+    {
+      "Id": "brother-universal-pcl",
+      "Kind": "Universal",
+      "Track": "Print",
+      "Method": "VendorUniversal",
+      "ModelPatterns": [
+        "^(HL|MFC|DCP)-L\\d{4}"
+      ],
+      "Url": "https://download.brother.com/welcome/dlf107285/UNIV-PCL-01101.EXE",
+      "SupportUrl": "https://support.brother.com/g/b/productsearch.aspx?c=us&lang=en&q={Model}",
+      "FileName": "",
+      "InstallerType": "Exe",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Brother Industries, Ltd."
+      ],
+      "RequiresCommandSet": "PCL",
+      "Notes": "Brother Universal Printer Driver for PCL (Brother support site, 'Universal Printer Driver'; separate builds exist for BR-Script and inkjet). Url taken from the 'Universal Printer Driver for PCL' download page of the MFC-L2750DW (support.brother.com downloadhowto page, HEAD 200 on 2026-11-30, 12 MB); the dlf id stays the same until Brother replaces the file, the file name carries a version so re-check. Self-extracting exe; no silent switch confirmed, so its own window opens. Exact driver name not confirmed.",
+      "Verified": false
+    },
+    {
+      "Id": "brother-universal-brscript",
+      "Kind": "Universal",
+      "Track": "Print",
+      "Method": "VendorUniversal",
+      "ModelPatterns": [
+        "^(HL|MFC|DCP)-L[2-9]\\d{3}"
+      ],
+      "Url": "https://download.brother.com/welcome/dlf107286/UNIV-PS-01181.EXE",
+      "SupportUrl": "https://support.brother.com/g/b/productsearch.aspx?c=us&lang=en&q={Model}",
+      "FileName": "",
+      "InstallerType": "Exe",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Brother Industries, Ltd."
+      ],
+      "RequiresCommandSet": "POSTSCRIPT",
+      "Notes": "Brother Universal Printer Driver for BR-Script (PostScript) - only for models that list BR-Script/PostScript. Url from the MFC-L2750DW 'Universal Printer Driver for BR-Script' download page (2026-11-30); same caveats as brother-universal-pcl.",
+      "Verified": false
+    },
+    {
+      "Id": "brother-driveronly-laser",
+      "Kind": "DriverOnly",
+      "Track": "Print",
+      "Method": "VendorDriverOnly",
+      "ModelPatterns": [
+        "^(HL|MFC|DCP)-L\\d{4}",
+        "^(MFC|DCP)-J\\d{3,4}"
+      ],
+      "Url": "",
+      "SupportUrl": "https://support.brother.com/g/b/productsearch.aspx?c=us&lang=en&q={Model}",
+      "FileName": "",
+      "InstallerType": "Zip",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Brother Industries, Ltd."
+      ],
+      "Notes": "Model-specific 'Printer Driver' download from the model's support page (an INF package to stage; Brother also offers a 'Full Driver & Software Package' installer). Availability of the INF-only download differs by model. Brother's Driver Deployment Wizard builds a self-running installer but is not used here.",
+      "Verified": false
+    },
+    {
+      "Id": "brother-scan-driver",
+      "Kind": "ScanDriver",
+      "Track": "Scan",
+      "Method": "VendorScanDriver",
+      "ModelPatterns": [
+        "^(MFC|DCP)-[LJ]\\d{3,4}"
+      ],
+      "Url": "",
+      "SupportUrl": "https://support.brother.com/g/b/productsearch.aspx?c=us&lang=en&q={Model}",
+      "FileName": "",
+      "InstallerType": "Exe",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Brother Industries, Ltd."
+      ],
+      "Notes": "Brother 'Scanner Driver' (TWAIN/WIA, separate from the print driver) from the model's support page, usually used with Brother iPrint&Scan. Installer silent switches not confirmed.",
+      "Verified": false
+    },
+    {
+      "Id": "brother-suite-full",
+      "Kind": "Suite",
+      "Track": "Both",
+      "Method": "VendorSuite",
+      "ModelPatterns": [
+        "^(HL|MFC|DCP)-L\\d{4}",
+        "^(MFC|DCP)-J\\d{3,4}"
+      ],
+      "Url": "",
+      "SupportUrl": "https://support.brother.com/g/b/productsearch.aspx?c=us&lang=en&q={Model}",
+      "FileName": "",
+      "InstallerType": "Exe",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Brother Industries, Ltd."
+      ],
+      "Notes": "Brother 'Full Driver & Software Package' (print driver, scan driver, utilities). Use when no lighter option exists. Opens its own window; silent switches not confirmed.",
+      "Verified": false
+    },
+    {
+      "Id": "brother-iprint-scan-store",
+      "Kind": "StoreApp",
+      "Track": "Both",
+      "Method": "StoreApp",
+      "ModelPatterns": [
+        "^(MFC|DCP|HL)-[LJ]\\d{3,4}"
+      ],
+      "Url": "",
+      "SupportUrl": "https://support.brother.com/g/b/productsearch.aspx?c=us&lang=en&q={Model}",
+      "FileName": "",
+      "InstallerType": "StoreApp",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Microsoft Corporation"
+      ],
+      "RequiredByPrinter": false,
+      "Notes": "Brother iPrint&Scan (Microsoft Store). Optional; not required for printing or for the scan driver.",
+      "Verified": false
+    }
+  ]
+}

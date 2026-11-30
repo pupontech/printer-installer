@@ -1,0 +1,48 @@
+{
+    "Excluded":  [
+                     {
+                         "OptionId":  "brother-driveronly-mfcl2750dw",
+                         "Rule":  "ProtectedPrintModeIppOnly"
+                     },
+                     {
+                         "OptionId":  "brother-universal-pcl",
+                         "Rule":  "ProtectedPrintModeIppOnly"
+                     },
+                     {
+                         "OptionId":  "brother-scan-mfcl2750dw",
+                         "Rule":  "ProtectedPrintModeIppOnly"
+                     },
+                     {
+                         "OptionId":  "builtin-pcl6",
+                         "Rule":  "ProtectedPrintModeIppOnly"
+                     },
+                     {
+                         "OptionId":  "windowsupdate",
+                         "Rule":  "ProtectedPrintModeIppOnly"
+                     },
+                     {
+                         "OptionId":  "brother-handoff-print-mfc-l2750dw",
+                         "Rule":  "ProtectedPrintModeIppOnly"
+                     },
+                     {
+                         "OptionId":  "brother-handoff-scan-mfc-l2750dw",
+                         "Rule":  "ProtectedPrintModeIppOnly"
+                     }
+                 ],
+    "Print":  {
+                  "Fallbacks":  [
+
+                                ],
+                  "Chosen":  "ipp"
+              },
+    "Attempts":  1,
+    "Scan":  {
+                 "Fallbacks":  [
+
+                               ],
+                 "Chosen":  "driverless-scan"
+             },
+    "InputKinds":  [
+
+                   ]
+}

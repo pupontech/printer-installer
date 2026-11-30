@@ -1,0 +1,26 @@
+{
+    "IsElevated":  true,
+    "PsVersion":  "5.1",
+    "Architecture":  "x64",
+    "ExistingQueues":  [
+                           {
+                               "HostAddress":  "10.0.0.50",
+                               "Name":  "Brother MFC-L2750DW series",
+                               "DriverName":  "Brother MFC-L2750DW series",
+                               "PortName":  "WSD-1234",
+                               "IsConnection":  false,
+                               "PortType":  "Wsd",
+                               "Shared":  false
+                           }
+                       ],
+    "ComputerName":  "PC1",
+    "OsCaption":  "Microsoft Windows 11 Pro",
+    "OsBuild":  26100,
+    "RunningAs":  "PC1\\Admin",
+    "InstalledDrivers":  [
+
+                         ],
+    "ProtectedPrintMode":  false,
+    "SignedInUser":  "PC1\\Student",
+    "SchemaVersion":  1
+}

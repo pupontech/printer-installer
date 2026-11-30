@@ -1,0 +1,21 @@
+; Brother sample printer INF (test fixture, not a real driver)
+[Version]
+Signature="$Windows NT$"
+Class=Printer
+ClassGuid={4D36E979-E325-11CE-BFC1-08002BE10318}
+Provider=%Mfg%
+CatalogFile=BRPRI.cat   ; the catalog
+
+[Manufacturer]
+%Mfg%=Brother,NTamd64,NTx86
+
+[Brother.NTamd64]
+"Brother MFC-L2750DW series" = DriverInstall,USBPRINT\BrotherMFC-L2750DW
+%L2700%=DriverInstall,USBPRINT\BrotherMFC-L2700DW
+
+[Brother.NTx86]
+"Brother MFC-L2750DW series" = DriverInstall32,USBPRINT\BrotherMFC-L2750DW
+
+[Strings]
+Mfg="Brother Industries, Ltd."
+L2700="Brother MFC-L2700DW series"

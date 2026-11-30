@@ -1,0 +1,359 @@
+{
+  "SchemaVersion": 1,
+  "Note": "The single list of steps the window can run. It only NAMES the tool's own scripts and their arguments, in order (the same stages Run-PrinterInstaller.bat runs). Never put the tool's logic here or in the window. Schema: .claude/skills/script-gui/references/catalog.md in the rinv-ai repo (Asks may also carry Inputs, a list of text boxes: see gui\\Start-Gui.ps1 New-DialogWindow).",
+  "Tool": {
+    "Title": "Printer Installer",
+    "RequireAdmin": true,
+    "RunRootBase": "%ProgramData%\\RIT-PrinterInstaller\\Runs",
+    "VersionFile": "VERSION",
+    "Footer": "The same stages as Run-PrinterInstaller.bat (the console launcher stays as the fallback). Every run folder holds run.log, plan.json and the report.",
+    "DoneText": "Finished. See the Outcome line below.",
+    "LockedText": "A printer install is in progress. Closing now can leave this PC half changed. Wait for this step to finish."
+  },
+  "Modes": {
+    "Install": {
+      "Phase": "INSTALL", "RunRoot": "new",
+      "Label": "Install a printer",
+      "Description": "Finds the printer, picks the best install method, shows the plan, and installs it only after you approve. Prints a test page."
+    },
+    "Plan": {
+      "Phase": "PLAN", "RunRoot": "new",
+      "Label": "Plan only - nothing is changed",
+      "Description": "Finds and identifies the printer and shows what would be done. Changes nothing on this PC."
+    },
+    "File": {
+      "Phase": "FILE", "RunRoot": "new",
+      "Label": "Install from a file you already downloaded",
+      "Description": "Like Install, but uses a driver file or folder you give it instead of downloading (the signature is still checked)."
+    },
+    "Push": {
+      "Phase": "PUSH", "RunRoot": "none",
+      "Label": "Push a finished install to other PCs",
+      "Description": "Replays the saved recipe of an earlier install on other PCs, and can make a portable kit for PCs it cannot reach."
+    },
+    "Undo": {
+      "Phase": "UNDO", "RunRoot": "none",
+      "Label": "Undo a run",
+      "Description": "Removes everything an earlier run installed on this PC (you type UNDO to confirm)."
+    }
+  },
+  "Asks": {
+    "FindOptions": {
+      "Title": "Which printer?",
+      "Message": "Type the printer's IP address or name, or leave it empty to search the network. For a USB printer type: usb. For a shared printer type: \\\\server\\queue.\r\n\r\nNothing is changed on this PC until you approve the plan.",
+      "Checks": [
+        { "Key": "PrintOnly", "Text": "Print only (skip the scanner)", "Checked": false },
+        { "Key": "NoTestPage", "Text": "Skip the test page", "Checked": false }
+      ],
+      "Inputs": [
+        { "Key": "Target", "Label": "Printer: IP address, name, \\\\server\\queue or usb (empty = search the network)", "Default": "" },
+        { "Key": "PrintServer", "Label": "Print server name (optional)", "Default": "" }
+      ],
+      "Sets": "FindGo", "Default": true,
+      "AcceptText": "Find the printer", "RefuseText": "Cancel"
+    },
+    "FindFileOptions": {
+      "Title": "Which printer, and which file?",
+      "Message": "Give the driver file or folder you already downloaded. Then type the printer's IP address or name, or leave it empty to search the network. For a USB printer type: usb. For a shared printer type: \\\\server\\queue.\r\n\r\nNothing is changed on this PC until you approve the plan.",
+      "Checks": [
+        { "Key": "PrintOnly", "Text": "Print only (skip the scanner)", "Checked": false },
+        { "Key": "NoTestPage", "Text": "Skip the test page", "Checked": false }
+      ],
+      "Inputs": [
+        { "Key": "Package", "Label": "Full path of the downloaded file or folder", "Default": "" },
+        { "Key": "Target", "Label": "Printer: IP address, name, \\\\server\\queue or usb (empty = search the network)", "Default": "" },
+        { "Key": "PrintServer", "Label": "Print server name (optional)", "Default": "" }
+      ],
+      "Sets": "FindGo", "Default": true,
+      "AcceptText": "Find the printer", "RefuseText": "Cancel"
+    },
+    "PushOptions": {
+      "Title": "Push to other PCs",
+      "Message": "The saved recipe of an earlier install is replayed on the other PCs. You see which PCs are READY and approve before anything is installed on them.",
+      "Inputs": [
+        { "Key": "RecipeDir", "Label": "Recipe folder (empty = the newest install on this PC that can be pushed)", "Default": "" },
+        { "Key": "PushTargets", "Label": "PC names or IP addresses, separated by commas (empty = search the network for PCs)", "Default": "" }
+      ],
+      "Sets": "DoPush", "Default": false,
+      "AcceptText": "Continue", "RefuseText": "Skip pushing"
+    },
+    "KitOptions": {
+      "Title": "Also make a portable kit?",
+      "Message": "A portable kit is the recipe as a folder with its own launcher, for PCs that cannot be pushed to (USB printers, installers with their own window, PCs WinRM cannot reach). It changes nothing on this PC.",
+      "Inputs": [
+        { "Key": "KitOut", "Label": "Folder to put the kit in (empty = the tool's own default)", "Default": "" }
+      ],
+      "Sets": "MakeKit", "Default": false,
+      "AcceptText": "Make the kit", "RefuseText": "No kit"
+    },
+    "UndoOptions": {
+      "Title": "Undo a run",
+      "Message": "This removes what an earlier run installed on this PC. You see the list first and must type UNDO to confirm.",
+      "Inputs": [
+        { "Key": "UndoRun", "Label": "Run folder name or full path (empty = the newest run on this PC that still has something to remove)", "Default": "" }
+      ],
+      "Sets": "DoUndo", "Default": false,
+      "AcceptText": "Continue", "RefuseText": "Cancel"
+    }
+  },
+  "Prompts": [
+    {
+      "Id": "PickPrinter",
+      "Needles": ["Type the number of the printer to install, or its IP address (S to stop):"],
+      "Scripts": ["engine\\1-Find.ps1"],
+      "Title": "Which printer?",
+      "Message": "Several printers were found (the list is below). Type the number of the one to install, or type its IP address or name.",
+      "DetailLines": 14,
+      "Input": true,
+      "Buttons": [
+        { "Text": "Use this printer", "Send": "{Typed}" },
+        { "Text": "Stop", "Send": "S" }
+      ],
+      "Refuse": "S"
+    },
+    {
+      "Id": "NoPrinter",
+      "Needles": ["No printer was found. Type the printer's IP address or name (S to stop):"],
+      "Scripts": ["engine\\1-Find.ps1"],
+      "Title": "No printer was found",
+      "Message": "The network search found nothing. Type the printer's IP address or name, or stop.",
+      "DetailLines": 4,
+      "Input": true,
+      "Buttons": [
+        { "Text": "Use this address", "Send": "{Typed}" },
+        { "Text": "Stop", "Send": "S" }
+      ],
+      "Refuse": "S"
+    },
+    {
+      "Id": "ApprovePlan",
+      "Needles": ["Install the printer as planned? [y/N]"],
+      "Scripts": ["engine\\Install-WithFallback.ps1"],
+      "Title": "Install the printer as planned?",
+      "Message": "The plan is shown below: the printer, the queue name, the chosen print and scan methods and why, the fallbacks, and anything you will be asked.\r\n\r\nIf you approve, this PC is changed: a driver, port and queue are added and a test page is printed. Everything created is recorded and can be undone. If a test fails, only that attempt is undone and the next fallback is tried.",
+      "DetailLines": 14,
+      "Buttons": [
+        { "Text": "Install", "Send": "y", "NeedsWord": true },
+        { "Text": "Do not install", "Send": "n" }
+      ],
+      "Refuse": "n",
+      "Lock": true
+    },
+    {
+      "Id": "ExistingQueue",
+      "Needles": ["A printer for this device is already installed. Keep it and add the new one, or replace it? [K/r/s]"],
+      "Scripts": ["engine\\Install.Helpers.psm1"],
+      "Title": "This printer is already installed",
+      "Message": "A queue for this device already exists on this PC (listed below).\r\n\r\nKeep both: the new printer is added next to the old one. Replace: the old one is removed after you type REPLACE in the next box. Stop: nothing more is done.",
+      "DetailLines": 5,
+      "Buttons": [
+        { "Text": "Keep both", "Send": "K" },
+        { "Text": "Replace the old one", "Send": "R" },
+        { "Text": "Stop", "Send": "S" }
+      ],
+      "Refuse": "S"
+    },
+    {
+      "Id": "ConfirmReplace",
+      "Needles": ["Type REPLACE to remove the existing printer and install the new one:"],
+      "Scripts": ["engine\\Install.Helpers.psm1"],
+      "Title": "Remove the existing printer?",
+      "Message": "The existing printer queue shown below will be REMOVED from this PC and the new one installed. Undo records it, but a removed queue is not brought back automatically.\r\n\r\nType REPLACE to confirm. Anything else keeps both.",
+      "DetailLines": 5,
+      "TypeWord": "REPLACE",
+      "Buttons": [
+        { "Text": "Replace", "Send": "{Typed}", "NeedsWord": true },
+        { "Text": "Keep both", "Send": "" }
+      ],
+      "Refuse": "",
+      "Lock": true
+    },
+    {
+      "Id": "PlugInUsb",
+      "Needles": ["Plug in the printer's USB cable and turn the printer on, then press Enter (S to stop):"],
+      "Scripts": ["engine\\Recipe.psm1"],
+      "Title": "Plug in the printer",
+      "Message": "Plug in the printer's USB cable and turn the printer on. Click Done when it is connected.",
+      "DetailLines": 3,
+      "Buttons": [
+        { "Text": "Done - it is plugged in", "Send": "" },
+        { "Text": "Stop", "Send": "S" }
+      ],
+      "Refuse": "S"
+    },
+    {
+      "Id": "ManualDownload",
+      "Needles": ["Put the downloaded file in the folder shown above, then press Enter (S to stop):"],
+      "Scripts": ["engine\\5-Get.ps1"],
+      "Title": "Download the driver by hand",
+      "Message": "The package could not be downloaded here. Download it from the address shown below (or copy it over from another PC) and put the file in the folder shown. Click Done when it is there.",
+      "DetailLines": 8,
+      "Buttons": [
+        { "Text": "Done - the file is there", "Send": "" },
+        { "Text": "Stop", "Send": "S" }
+      ],
+      "Refuse": "S"
+    },
+    {
+      "Id": "ConfirmUndo",
+      "Needles": ["Type UNDO to remove everything this run installed:"],
+      "Scripts": ["engine\\Undo.ps1"],
+      "Title": "Remove everything this run installed?",
+      "Message": "Everything listed below that this run created on this PC will be REMOVED (printers, ports, drivers, settings).\r\n\r\nType UNDO to confirm.",
+      "DetailLines": 14,
+      "TypeWord": "UNDO",
+      "Buttons": [
+        { "Text": "Undo the run", "Send": "{Typed}", "NeedsWord": true },
+        { "Text": "Do not undo", "Send": "" }
+      ],
+      "Refuse": "",
+      "Lock": true
+    },
+    {
+      "Id": "ApprovePush",
+      "Needles": ["Push the printer to the PCs marked READY? [y/N]"],
+      "Scripts": ["engine\\Push-Recipe.ps1"],
+      "Title": "Push the printer to the READY PCs?",
+      "Message": "The PCs marked READY (listed below) will get this printer installed from the saved recipe. PCs that are not READY are left alone.",
+      "DetailLines": 14,
+      "Buttons": [
+        { "Text": "Push", "Send": "y", "NeedsWord": true },
+        { "Text": "Do not push", "Send": "n" }
+      ],
+      "Refuse": "n",
+      "Lock": true
+    }
+  ],
+  "Steps": [
+    {
+      "Id": "1", "Title": "Find the printer", "Phases": ["INSTALL", "PLAN", "FILE"],
+      "Calls": [
+        { "Script": "engine\\1-Find.ps1", "Phases": ["INSTALL", "PLAN"], "Ask": "FindOptions",
+          "When": ["Answer:FindGo"], "SkipText": "Cancelled. Nothing was done.",
+          "Args": ["-RunRoot", "{RunRoot}",
+                   { "When": ["Answer:Target"], "Args": ["-Target", "{Answer:Target}"] },
+                   { "When": ["Answer:PrintServer"], "Args": ["-PrintServer", "{Answer:PrintServer}"] }],
+          "OnNonZero": "Stop", "StopMessage": "Finding the printer failed. Nothing was changed.",
+          "ExitCodes": { "4": { "Status": "Warn", "Message": "Stopped: no printer was chosen or found. Nothing was changed.", "Stop": true } },
+          "RequireOutput": "{RunRoot}\\found.json" },
+        { "Script": "engine\\1-Find.ps1", "Phases": ["FILE"], "Ask": "FindFileOptions",
+          "When": ["Answer:FindGo"], "SkipText": "Cancelled. Nothing was done.",
+          "Needs": ["Exists:{Answer:Package}"], "NeedsText": "That file or folder was not found, so nothing was done. Start again and give the full path of the downloaded file.",
+          "Args": ["-RunRoot", "{RunRoot}",
+                   { "When": ["Answer:Target"], "Args": ["-Target", "{Answer:Target}"] },
+                   { "When": ["Answer:PrintServer"], "Args": ["-PrintServer", "{Answer:PrintServer}"] }],
+          "OnNonZero": "Stop", "StopMessage": "Finding the printer failed. Nothing was changed.",
+          "ExitCodes": { "4": { "Status": "Warn", "Message": "Stopped: no printer was chosen or found. Nothing was changed.", "Stop": true } },
+          "RequireOutput": "{RunRoot}\\found.json" }
+      ]
+    },
+    {
+      "Id": "2", "Title": "Identify the printer and this PC", "Phases": ["INSTALL", "PLAN", "FILE"],
+      "Calls": [
+        { "Script": "engine\\2-Identify.ps1",
+          "Needs": ["Exists:{RunRoot}\\found.json"], "NeedsText": "Not run: no printer was chosen.",
+          "Args": ["-RunRoot", "{RunRoot}",
+                   { "When": ["Answer:PrintServer"], "Args": ["-PrintServer", "{Answer:PrintServer}"] }],
+          "OnNonZero": "Stop", "StopMessage": "Could not identify the printer or read this PC. Nothing was changed.",
+          "ExitCodes": { "4": { "Status": "Warn", "Message": "Stopped: the printer could not be identified. Nothing was changed.", "Stop": true } } }
+      ]
+    },
+    {
+      "Id": "3", "Title": "List the install methods", "Phases": ["INSTALL", "PLAN", "FILE"],
+      "Calls": [
+        { "Script": "engine\\3-Options.ps1",
+          "Needs": ["Exists:{RunRoot}\\device.json"], "NeedsText": "Not run: the printer was not identified.",
+          "Args": ["-RunRoot", "{RunRoot}"],
+          "OnNonZero": "Stop", "StopMessage": "Listing the install methods failed. Nothing was changed.",
+          "ExitCodes": { "4": { "Status": "Warn", "Message": "Stopped: no install method could be listed. Nothing was changed.", "Stop": true } } }
+      ]
+    },
+    {
+      "Id": "4", "Title": "Decide the plan", "Phases": ["INSTALL", "PLAN", "FILE"],
+      "Calls": [
+        { "Script": "engine\\4-Decide.ps1",
+          "Needs": ["Exists:{RunRoot}\\options.json"], "NeedsText": "Not run: the install methods were not listed.",
+          "Args": ["-RunRoot", "{RunRoot}",
+                   { "When": ["Answer:PrintOnly"], "Args": ["-PrintOnly"] }],
+          "OnNonZero": "Stop", "StopMessage": "Deciding the plan failed. Nothing was changed.",
+          "ExitCodes": { "4": { "Status": "Warn", "Message": "Stopped: no usable print method for this printer on this PC (the reasons are in plan.json). Nothing was changed.", "Stop": true } },
+          "RequireOutput": "{RunRoot}\\plan.json", "After": "Decide" }
+      ]
+    },
+    {
+      "Id": "5-8", "Title": "Install, configure and test", "Destructive": true, "Phases": ["INSTALL", "FILE"],
+      "Calls": [
+        { "Script": "engine\\Install-WithFallback.ps1",
+          "Needs": ["Exists:{RunRoot}\\plan.json"], "NeedsText": "Not run: there is no plan.",
+          "Args": ["-RunRoot", "{RunRoot}",
+                   { "When": ["Answer:Package"], "Args": ["-PackagePath", "{Answer:Package}"] },
+                   { "When": ["Answer:NoTestPage"], "Args": ["-NoTestPage"] }],
+          "OnNonZero": "Stop", "StopMessage": "The install failed. See the console output and run.log.",
+          "ExitCodes": {
+            "3": { "Status": "Done", "Message": "Not installed: the plan was not approved, or a step was declined. Anything started was undone.", "Counts": false },
+            "4": { "Status": "Warn", "Message": "Stopped: an answer was needed and none was given. The attempt was undone.", "Stop": true },
+            "5": { "Status": "Failed", "Message": "Every install method failed its test and was undone. See run.log.", "Stop": true }
+          },
+          "After": "Installed" }
+      ]
+    },
+    {
+      "Id": "9", "Title": "Report", "Phases": ["INSTALL", "FILE"],
+      "Calls": [
+        { "Script": "engine\\9-Report.ps1",
+          "When": ["Var:Installed"], "SkipText": "Nothing was installed, so there is no report.",
+          "Args": ["-RunRoot", "{RunRoot}"],
+          "OnNonZero": "Stop", "StopMessage": "Writing the report failed. The printer is installed; see run.log.",
+          "RequireOutput": "{RunRoot}\\result.json" }
+      ]
+    },
+    {
+      "Id": "P1", "Title": "Push to other PCs", "Destructive": true, "Phases": ["PUSH"],
+      "Calls": [
+        { "Script": "engine\\Push-Recipe.ps1", "Ask": "PushOptions",
+          "When": ["Answer:DoPush"], "SkipText": "Skipped by the operator.",
+          "Before": "PushPlan",
+          "Args": ["-RecipeDir", "{Var:RecipeDir}",
+                   { "When": ["Var:PushTargets"], "Args": ["-Targets", "{Var:PushTargets}"] },
+                   { "When": ["NotVar:PushTargets"], "Args": ["-Scan"] }],
+          "OnNonZero": "Warn", "NonZeroText": "The push did not finish cleanly. See the console output.",
+          "ExitCodes": {
+            "3": { "Status": "Done", "Message": "Not pushed: you declined. Nothing was installed on the other PCs.", "Counts": false },
+            "4": { "Status": "Warn", "Message": "Stopped: no PCs were chosen or found." },
+            "6": { "Status": "Warn", "Message": "The recipe does not fit these PCs; they need their own run (nothing was changed on them)." }
+          } }
+      ]
+    },
+    {
+      "Id": "K", "Title": "Portable kit", "Phases": ["PUSH"],
+      "Calls": [
+        { "Script": "engine\\Export-Kit.ps1", "Ask": "KitOptions",
+          "When": ["Answer:MakeKit"], "SkipText": "No kit was asked for.",
+          "Before": "PushPlan",
+          "Args": ["-RecipeDir", "{Var:RecipeDir}",
+                   { "When": ["Answer:KitOut"], "Args": ["-OutDir", "{Answer:KitOut}"] }],
+          "OnNonZero": "Warn", "NonZeroText": "The kit was not made. See the console output." }
+      ]
+    },
+    {
+      "Id": "U", "Title": "Undo a run", "Destructive": true, "Phases": ["UNDO"],
+      "Calls": [
+        { "Script": "engine\\Undo.ps1", "Ask": "UndoOptions",
+          "When": ["Answer:DoUndo"], "SkipText": "Cancelled. Nothing was removed.",
+          "Before": "UndoPlan",
+          "Args": ["-RunRoot", "{Var:UndoRun}"],
+          "OnNonZero": "Stop", "StopMessage": "The undo did not finish: no run folder with something to remove was found, or the script failed. See the console output.",
+          "ExitCodes": { "3": { "Status": "Done", "Message": "Nothing was removed: UNDO was not typed.", "Counts": false } } }
+      ]
+    }
+  ],
+  "Results": [
+    { "Label": "Plan", "Path": "{Var:PlanFile}", "When": ["Var:PlanFile"] },
+    { "Label": "Report", "Path": "{RunRoot}\\report.txt", "When": ["Var:Installed"] },
+    { "Label": "Job card text", "Path": "{RunRoot}\\jobcard.txt", "When": ["Var:Installed"] },
+    { "Label": "Result", "Path": "{RunRoot}\\result.json", "When": ["Var:Installed"] },
+    { "Label": "Recipe folder", "Path": "{RunRoot}\\recipe", "When": ["Var:Installed"] },
+    { "Label": "Recipe pushed", "Path": "{Var:RecipeDir}", "When": ["Var:RecipeDir"] },
+    { "Label": "Run undone", "Path": "{Var:UndoRun}", "When": ["Var:UndoRun"] }
+  ]
+}

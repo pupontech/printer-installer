@@ -1,0 +1,15 @@
+{
+    "SchemaVersion":  1,
+    "Connection":  "Usb",
+    "Address":  "",
+    "SharePath":  "",
+    "UsbInstanceId":  "USBPRINT\\BROTHERMFC-L2750DW",
+    "Vendor":  "brother",
+    "Model":  "MFC-L2750DW",
+    "PortsOpen":  {
+
+                  },
+    "SharedQueues":  [
+
+                     ]
+}

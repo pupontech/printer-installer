@@ -1,0 +1,39 @@
+{
+  "SchemaVersion": 1, "CreatedAt": "2026-11-30T12:00:00",
+  "Printer": { "Connection": "Network", "Address": "10.0.0.50", "SharePath": "", "Vendor": "brother", "Model": "MFC-L2750DW" },
+  "QueueName": "Brother MFC-L2750DW (10.0.0.50)",
+  "Print": { "Chosen": "net-inf", "Fallbacks": ["ipp"] },
+  "Scan": { "Chosen": "net-scan-inf", "Fallbacks": ["driverless-scan"], "NotNeededReason": "" },
+  "Attempts": [
+    { "Index": 0, "Print": "net-inf", "Scan": "net-scan-inf" },
+    { "Index": 1, "Print": "ipp", "Scan": "driverless-scan" },
+    { "Index": 2, "Print": "shared", "Scan": "" },
+    { "Index": 3, "Print": "suite", "Scan": "suite" },
+    { "Index": 4, "Print": "universal-exe", "Scan": "" },
+    { "Index": 5, "Print": "net-inf", "Scan": "" }
+  ],
+  "Reasons": [
+    { "OptionId": "net-inf", "Track": "Print", "Verdict": "Chosen", "Rule": "", "Reason": "Brother's own driver for this model gives all features." }
+  ],
+  "UserInputNeeded": [ { "Kind": "ExistingQueue", "Text": "A queue for this printer exists; you will be asked whether to keep it.", "OptionId": "" } ],
+  "Options": [
+    { "Id": "net-inf", "Track": "Print", "Method": "VendorDriverOnly", "Vendor": "brother", "Source": "Catalog", "Port": "TcpIp", "Available": true,
+      "Package": { "Url": "https://support.brother.com/x.zip", "SupportUrl": "https://support.brother.com/", "FileName": "", "Kind": "DriverOnly", "Signers": ["Brother Industries, Ltd."],
+        "Silent": true, "SilentArgs": "", "InstallerType": "Inf", "InfHint": "", "DriverName": "Brother MFC-L2750DW series", "Architectures": ["x64"] } },
+    { "Id": "net-scan-inf", "Track": "Scan", "Method": "VendorScanDriver", "Vendor": "brother", "Source": "Catalog", "Port": "None", "Available": true,
+      "Package": { "Url": "https://support.brother.com/s.zip", "SupportUrl": "", "Kind": "ScanDriver", "Signers": ["Brother Industries, Ltd."], "Silent": true, "SilentArgs": "",
+        "InstallerType": "Inf", "InfHint": "", "DriverName": "Brother MFC-L2750DW", "Architectures": ["x64"] } },
+    { "Id": "driverless-scan", "Track": "Scan", "Method": "DriverlessScan", "Vendor": "", "Source": "Builtin", "Port": "None", "Available": true,
+      "Package": { "InstallerType": "None" } },
+    { "Id": "ipp", "Track": "Print", "Method": "Ipp", "Vendor": "", "Source": "Builtin", "Port": "Ipp", "Available": true,
+      "Package": { "InstallerType": "None", "DriverName": "Microsoft IPP Class Driver" } },
+    { "Id": "shared", "Track": "Print", "Method": "SharedQueue", "Vendor": "", "Source": "Builtin", "Port": "Shared", "Available": true,
+      "Package": { "InstallerType": "None" } },
+    { "Id": "suite", "Track": "Both", "Method": "VendorSuite", "Vendor": "brother", "Source": "Catalog", "Port": "TcpIp", "Available": true,
+      "Package": { "Url": "https://support.brother.com/full.exe", "Kind": "Suite", "Signers": ["Brother Industries, Ltd."], "Silent": false, "SilentArgs": "",
+        "InstallerType": "Exe", "DriverName": "", "Architectures": ["x64", "ARM64"] } },
+    { "Id": "universal-exe", "Track": "Print", "Method": "VendorUniversal", "Vendor": "brother", "Source": "Catalog", "Port": "TcpIp", "Available": true,
+      "Package": { "Url": "https://support.brother.com/u.exe", "Kind": "Universal", "Signers": ["Brother Industries, Ltd."], "Silent": true, "SilentArgs": "/s",
+        "InstallerType": "Exe", "DriverName": "Brother Laser Type1 Class Driver", "Architectures": ["x64"] } }
+  ]
+}

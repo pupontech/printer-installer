@@ -1,0 +1,3 @@
+{ "SchemaVersion": 1, "ComputerName": "PC1", "Architecture": "x64", "ProtectedPrintMode": false,
+  "ExistingQueues": [ { "Name": "Brother MFC-L2750DW (10.0.0.50)", "DriverName": "Brother MFC-L2750DW series", "PortName": "IP_10.0.0.50", "PortType": "TcpIp", "HostAddress": "10.0.0.50", "Shared": false, "IsConnection": false } ],
+  "InstalledDrivers": [] }

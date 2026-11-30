@@ -1,0 +1,14 @@
+{
+    "SchemaVersion":  1,
+    "Connection":  "Shared",
+    "Address":  "",
+    "SharePath":  "\\\\srv1\\Brother",
+    "Vendor":  "brother",
+    "Model":  "MFC-L2750DW",
+    "PortsOpen":  {
+
+                  },
+    "SharedQueues":  [
+                         "\\\\srv1\\Brother"
+                     ]
+}

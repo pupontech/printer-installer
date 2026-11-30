@@ -1,0 +1,21 @@
+{
+    "Excluded":  [
+
+                 ],
+    "Print":  {
+                  "Fallbacks":  [
+                                    "builtin-pcl6"
+                                ],
+                  "Chosen":  "ipp"
+              },
+    "Attempts":  2,
+    "Scan":  {
+                 "Fallbacks":  [
+
+                               ],
+                 "Chosen":  "driverless-scan"
+             },
+    "InputKinds":  [
+
+                   ]
+}

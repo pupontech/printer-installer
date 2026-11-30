@@ -1,0 +1,173 @@
+{
+    "Options":  [
+                    {
+                        "Source":  "Catalog",
+                        "RequiredByPrinter":  false,
+                        "Id":  "brother-driveronly-mfcl2750dw",
+                        "Track":  "Print",
+                        "Method":  "VendorDriverOnly",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "DriverOnly",
+                                        "InstallerType":  "Inf",
+                                        "Architectures":  [
+                                                              "x64"
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "Brother MFC-L2750DW series",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "Usb",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    },
+                    {
+                        "Source":  "Catalog",
+                        "RequiredByPrinter":  false,
+                        "Id":  "brother-universal-pcl",
+                        "Track":  "Print",
+                        "Method":  "VendorUniversal",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "Universal",
+                                        "InstallerType":  "Exe",
+                                        "Architectures":  [
+                                                              "x64"
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "TcpIp",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    },
+                    {
+                        "Source":  "Catalog",
+                        "RequiredByPrinter":  false,
+                        "Id":  "brother-scan-mfcl2750dw",
+                        "Track":  "Scan",
+                        "Method":  "VendorScanDriver",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "ScanDriver",
+                                        "InstallerType":  "Exe",
+                                        "Architectures":  [
+                                                              "x64"
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "None",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    },
+                    {
+                        "Source":  "Builtin",
+                        "RequiredByPrinter":  false,
+                        "Id":  "ipp",
+                        "Track":  "Print",
+                        "Method":  "Ipp",
+                        "Notes":  "USB printer.",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "ClassDriver",
+                                        "InstallerType":  "None",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "Ipp",
+                        "Vendor":  "brother",
+                        "Available":  false
+                    },
+                    {
+                        "Source":  "Builtin",
+                        "RequiredByPrinter":  false,
+                        "Id":  "driverless-scan",
+                        "Track":  "Scan",
+                        "Method":  "DriverlessScan",
+                        "Notes":  "No eSCL.",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "Driverless",
+                                        "InstallerType":  "None",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "None",
+                        "Vendor":  "brother",
+                        "Available":  false
+                    },
+                    {
+                        "Source":  "Builtin",
+                        "RequiredByPrinter":  false,
+                        "Id":  "builtin-pcl6",
+                        "Track":  "Print",
+                        "Method":  "BuiltIn",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "ClassDriver",
+                                        "InstallerType":  "None",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "Microsoft PCL6 Class Driver",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "Usb",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    }
+                ],
+    "SchemaVersion":  1
+}

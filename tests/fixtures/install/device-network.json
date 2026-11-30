@@ -1,0 +1,5 @@
+{ "SchemaVersion": 1, "Connection": "Network", "Address": "10.0.0.50", "HostName": "", "SharePath": "", "UsbInstanceId": "",
+  "Manufacturer": "Brother", "Vendor": "brother", "Model": "MFC-L2750DW", "ModelRaw": "Brother MFC-L2750DW series",
+  "CommandSets": ["PCL"], "Ipp": { "Reachable": true, "Uri": "ipp://10.0.0.50/ipp/print", "IppEverywhere": true },
+  "Scan": { "IsMultifunction": true, "Escl": true, "WsdScan": false },
+  "PortsOpen": { "9100": true, "631": true, "515": false, "80": true, "443": true }, "SharedQueues": [] }

@@ -1,0 +1,144 @@
+{
+  "SchemaVersion": 1,
+  "Vendor": "canon",
+  "Manufacturer": "Canon",
+  "UpdatedAt": "2026-11-30",
+  "SupportUrlTemplate": "https://www.usa.canon.com/search?q={Model}",
+  "Packages": [
+    {
+      "Id": "canon-generic-plus-ufrii",
+      "Kind": "Universal",
+      "Track": "Print",
+      "Method": "VendorUniversal",
+      "ModelPatterns": [
+        "^(imageCLASS |i-SENSYS )?(MF|LBP)\\d{3}",
+        "^(imageRUNNER|iR)",
+        "^imageRUNNER ADVANCE"
+      ],
+      "Url": "",
+      "SupportUrl": "https://asia.canon/en/support/0101310501",
+      "FileName": "",
+      "InstallerType": "Auto",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "Canon Generic Plus UFR II",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Canon Inc."
+      ],
+      "RequiresCommandSet": "UFR",
+      "Notes": "Canon Generic Plus UFR II Printer Driver for Windows 64-bit (V3.50 listed on Canon Asia support, Windows 10/11 and Server 2016-2025). Canon downloads sit behind a click-through, so hand-off. Source: asia.canon support page 0101310501. Not every model is supported by Generic Plus; check the model.",
+      "Verified": false
+    },
+    {
+      "Id": "canon-generic-plus-pcl6",
+      "Kind": "Universal",
+      "Track": "Print",
+      "Method": "VendorUniversal",
+      "ModelPatterns": [
+        "^(imageRUNNER|iR)",
+        "^imageRUNNER ADVANCE",
+        "^(imageCLASS |i-SENSYS )?MF\\d{3}"
+      ],
+      "Url": "",
+      "SupportUrl": "https://www.usa.canon.com/search?q={Model}",
+      "FileName": "",
+      "InstallerType": "Auto",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "Canon Generic Plus PCL6",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Canon Inc."
+      ],
+      "RequiresCommandSet": "PCL",
+      "Notes": "Canon Generic Plus PCL6 Printer Driver for Windows 64-bit; find it on the model's Canon support page (same driver family as UFR II). Hand-off; version not confirmed.",
+      "Verified": false
+    },
+    {
+      "Id": "canon-generic-plus-ps3",
+      "Kind": "Universal",
+      "Track": "Print",
+      "Method": "VendorUniversal",
+      "ModelPatterns": [
+        "^(imageRUNNER|iR)",
+        "^imageRUNNER ADVANCE"
+      ],
+      "Url": "",
+      "SupportUrl": "https://www.usa.canon.com/search?q={Model}",
+      "FileName": "",
+      "InstallerType": "Auto",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "Canon Generic Plus PS3",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Canon Inc."
+      ],
+      "RequiresCommandSet": "POSTSCRIPT",
+      "Notes": "Canon Generic Plus PS3 (PostScript) Printer Driver, Windows 64-bit. Hand-off; version not confirmed.",
+      "Verified": false
+    },
+    {
+      "Id": "canon-driveronly-model",
+      "Kind": "DriverOnly",
+      "Track": "Print",
+      "Method": "VendorDriverOnly",
+      "ModelPatterns": [
+        "^(imageCLASS |i-SENSYS )?(MF|LBP)\\d{3}",
+        "^(imageRUNNER|iR)"
+      ],
+      "Url": "",
+      "SupportUrl": "https://www.usa.canon.com/search?q={Model}",
+      "FileName": "",
+      "InstallerType": "Auto",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Canon Inc."
+      ],
+      "Notes": "Model-specific UFR II / PCL printer driver from the model's Canon support page (the page carries separate Windows 32 and 64-bit downloads). Hand-off.",
+      "Verified": false
+    },
+    {
+      "Id": "canon-scan-mf-scangear",
+      "Kind": "ScanDriver",
+      "Track": "Scan",
+      "Method": "VendorScanDriver",
+      "ModelPatterns": [
+        "^(imageCLASS |i-SENSYS )?MF\\d{3}",
+        "^(imageRUNNER|iR)"
+      ],
+      "Url": "",
+      "SupportUrl": "https://asia.canon/en/support/0200720104",
+      "FileName": "",
+      "InstallerType": "Exe",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Canon Inc."
+      ],
+      "Notes": "Canon ScanGear MF (scanner driver, per model series, e.g. 'MF280 Series ScanGear MF Ver.11.3.0.0') plus MF Scan Utility Ver.2.0.3 (Windows 32/64-bit), which needs ScanGear MF installed first and is a separate download. Source: asia.canon support pages 0101243801 and 0200720104. Both are hand-off; install ScanGear first.",
+      "Verified": false
+    }
+  ]
+}

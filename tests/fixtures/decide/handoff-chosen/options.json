@@ -1,0 +1,117 @@
+{
+    "Options":  [
+                    {
+                        "Source":  "Builtin",
+                        "RequiredByPrinter":  false,
+                        "Id":  "ipp",
+                        "Track":  "Print",
+                        "Method":  "Ipp",
+                        "Notes":  "No IPP.",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "ClassDriver",
+                                        "InstallerType":  "None",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "Ipp",
+                        "Vendor":  "brother",
+                        "Available":  false
+                    },
+                    {
+                        "Source":  "Builtin",
+                        "RequiredByPrinter":  false,
+                        "Id":  "driverless-scan",
+                        "Track":  "Scan",
+                        "Method":  "DriverlessScan",
+                        "Notes":  "No eSCL.",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "Driverless",
+                                        "InstallerType":  "None",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "None",
+                        "Vendor":  "brother",
+                        "Available":  false
+                    },
+                    {
+                        "Source":  "Handoff",
+                        "RequiredByPrinter":  false,
+                        "Id":  "brother-handoff-print-mfc-l2750dw",
+                        "Track":  "Print",
+                        "Method":  "VendorDriverOnly",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "https://support.brother.com/x",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "DriverOnly",
+                                        "InstallerType":  "Auto",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "TcpIp",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    },
+                    {
+                        "Source":  "Handoff",
+                        "RequiredByPrinter":  false,
+                        "Id":  "brother-handoff-scan-mfc-l2750dw",
+                        "Track":  "Scan",
+                        "Method":  "VendorScanDriver",
+                        "Notes":  "",
+                        "Package":  {
+                                        "Url":  "",
+                                        "SupportUrl":  "https://support.brother.com/x",
+                                        "FileName":  "",
+                                        "InfHint":  "",
+                                        "Kind":  "ScanDriver",
+                                        "InstallerType":  "Auto",
+                                        "Architectures":  [
+
+                                                          ],
+                                        "Silent":  true,
+                                        "DriverName":  "",
+                                        "Signers":  [
+                                                        "Brother Industries, Ltd."
+                                                    ],
+                                        "SilentArgs":  ""
+                                    },
+                        "Port":  "None",
+                        "Vendor":  "brother",
+                        "Available":  true
+                    }
+                ],
+    "SchemaVersion":  1
+}

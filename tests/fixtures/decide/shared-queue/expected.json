@@ -1,0 +1,41 @@
+{
+    "Excluded":  [
+                     {
+                         "OptionId":  "brother-driveronly-mfcl2750dw",
+                         "Rule":  "SharedQueueWins"
+                     },
+                     {
+                         "OptionId":  "brother-universal-pcl",
+                         "Rule":  "SharedQueueWins"
+                     },
+                     {
+                         "OptionId":  "ipp",
+                         "Rule":  "SharedQueueWins"
+                     },
+                     {
+                         "OptionId":  "builtin-pcl6",
+                         "Rule":  "SharedQueueWins"
+                     },
+                     {
+                         "OptionId":  "brother-handoff-print-mfc-l2750dw",
+                         "Rule":  "SharedQueueWins"
+                     }
+                 ],
+    "Print":  {
+                  "Fallbacks":  [
+
+                                ],
+                  "Chosen":  "shared-server-brother"
+              },
+    "Attempts":  1,
+    "Scan":  {
+                 "Fallbacks":  [
+                                   "driverless-scan",
+                                   "brother-handoff-scan-mfc-l2750dw"
+                               ],
+                 "Chosen":  "brother-scan-mfcl2750dw"
+             },
+    "InputKinds":  [
+
+                   ]
+}

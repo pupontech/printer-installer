@@ -1,0 +1,113 @@
+{
+  "SchemaVersion": 1,
+  "Vendor": "epson",
+  "Manufacturer": "Epson",
+  "UpdatedAt": "2026-11-30",
+  "SupportUrlTemplate": "https://epson.com/search?q={Model}",
+  "Packages": [
+    {
+      "Id": "epson-universal-pcl",
+      "Kind": "Universal",
+      "Track": "Print",
+      "Method": "VendorUniversal",
+      "ModelPatterns": [
+        "^(WF-[CM]?\\d|AL-[MC]\\d|ET-M\\d|EcoTank Pro)"
+      ],
+      "Url": "",
+      "SupportUrl": "https://epson.com/faq/SPT_C11CG04201~faq-00007d6-wfm5799",
+      "FileName": "",
+      "InstallerType": "Auto",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "EPSON Universal Print Driver",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Seiko Epson Corporation"
+      ],
+      "RequiresCommandSet": "PCL",
+      "Notes": "Epson Universal Print Driver (PCL/ESC/P-R), listed on each supported model's Downloads tab at epson.com/support - only some business WorkForce Pro / EcoTank Pro / AL models are supported. The package opens a setup window to add a network printer (PCL6 optional); silent switches not documented. Source: Epson FAQ SPT_C11CG04201.",
+      "Verified": false
+    },
+    {
+      "Id": "epson-driveronly-model",
+      "Kind": "DriverOnly",
+      "Track": "Print",
+      "Method": "VendorDriverOnly",
+      "ModelPatterns": [
+        "^(ET|XP|WF|L|EW)-?\\d{3,5}",
+        "^(WF-[CM]?\\d|AL-[MC]\\d|ET-M\\d|EcoTank Pro)"
+      ],
+      "Url": "",
+      "SupportUrl": "https://epson.com/search?q={Model}",
+      "FileName": "",
+      "InstallerType": "Auto",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Seiko Epson Corporation"
+      ],
+      "Notes": "Model-specific 'Printer Driver' (or 'Drivers and Utilities Combo Package') from the model's page at epson.com/support. Epson gives file URLs only after the model page loads, so hand-off. Silent switches not confirmed.",
+      "Verified": false
+    },
+    {
+      "Id": "epson-scan2",
+      "Kind": "ScanDriver",
+      "Track": "Scan",
+      "Method": "VendorScanDriver",
+      "ModelPatterns": [
+        "^(ET|XP|WF|L)-?\\d{3,5}",
+        "^(ET|XP|WF)-\\d"
+      ],
+      "Url": "",
+      "SupportUrl": "https://epson.com/search?q={Model}",
+      "FileName": "",
+      "InstallerType": "Exe",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Seiko Epson Corporation"
+      ],
+      "Notes": "Epson Scan 2 (scanner driver and scan utility; TWAIN/WIA) from the model's page at epson.com/support. Hand-off; silent switches not confirmed.",
+      "Verified": false
+    },
+    {
+      "Id": "epson-suite-combo",
+      "Kind": "Suite",
+      "Track": "Both",
+      "Method": "VendorSuite",
+      "ModelPatterns": [
+        "^(ET|XP|WF|L|EW)-?\\d{3,5}",
+        "^(WF-[CM]?\\d|AL-[MC]\\d|ET-M\\d|EcoTank Pro)"
+      ],
+      "Url": "",
+      "SupportUrl": "https://epson.com/search?q={Model}",
+      "FileName": "",
+      "InstallerType": "Exe",
+      "Silent": false,
+      "SilentArgs": "",
+      "InfHint": "",
+      "DriverName": "",
+      "Architectures": [
+        "x64"
+      ],
+      "Signers": [
+        "Seiko Epson Corporation"
+      ],
+      "Notes": "Epson 'Drivers and Utilities Combo Package' (print driver, Epson Scan 2, utilities). Use when nothing lighter exists. Opens its own window.",
+      "Verified": false
+    }
+  ]
+}

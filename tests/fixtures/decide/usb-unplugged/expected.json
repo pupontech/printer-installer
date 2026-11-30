@@ -1,0 +1,28 @@
+{
+    "Excluded":  [
+                     {
+                         "OptionId":  "brother-universal-pcl",
+                         "Rule":  "UsbPlugAndPlay"
+                     },
+                     {
+                         "OptionId":  "ipp",
+                         "Rule":  "UsbPlugAndPlay"
+                     }
+                 ],
+    "Print":  {
+                  "Fallbacks":  [
+                                    "builtin-pcl6"
+                                ],
+                  "Chosen":  "brother-driveronly-mfcl2750dw"
+              },
+    "Attempts":  2,
+    "Scan":  {
+                 "Fallbacks":  [
+
+                               ],
+                 "Chosen":  "brother-scan-mfcl2750dw"
+             },
+    "InputKinds":  [
+                       "PlugInUsb"
+                   ]
+}

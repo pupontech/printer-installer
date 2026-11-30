@@ -1,0 +1,28 @@
+{
+    "Excluded":  [
+
+                 ],
+    "InputKinds":  [
+
+                   ],
+    "Params":  {
+                   "Prefer":  "VendorUniversal"
+               },
+    "Print":  {
+                  "Fallbacks":  [
+                                    "brother-driveronly-mfcl2750dw",
+                                    "ipp",
+                                    "brother-handoff-print-mfc-l2750dw",
+                                    "builtin-pcl6"
+                                ],
+                  "Chosen":  "brother-universal-pcl"
+              },
+    "Attempts":  4,
+    "Scan":  {
+                 "Fallbacks":  [
+                                   "driverless-scan",
+                                   "brother-handoff-scan-mfc-l2750dw"
+                               ],
+                 "Chosen":  "brother-scan-mfcl2750dw"
+             }
+}

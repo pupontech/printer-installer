@@ -1,0 +1,50 @@
+{
+    "CommandSets":  [
+                        "PJL",
+                        "PCL",
+                        "PCLXL"
+                    ],
+    "Manufacturer":  "Brother",
+    "SharePath":  "",
+    "Vendor":  "brother",
+    "Address":  "10.0.0.50",
+    "Snmp":  {
+                 "Reachable":  true,
+                 "SysObjectId":  "",
+                 "SysDescr":  ""
+             },
+    "DeviceId1284":  "",
+    "Model":  "MFC-L2750DW",
+    "PortsOpen":  {
+                      "515":  false,
+                      "631":  true,
+                      "80":  true,
+                      "443":  true,
+                      "9100":  true
+                  },
+    "SharedQueues":  [
+
+                     ],
+    "HostName":  "",
+    "SchemaVersion":  1,
+    "Connection":  "Network",
+    "Ipp":  {
+                "Reachable":  true,
+                "IppEverywhere":  true,
+                "DocumentFormats":  [
+
+                                    ],
+                "MakeAndModel":  "",
+                "Uri":  "ipp://10.0.0.50/ipp/print"
+            },
+    "UsbInstanceId":  "",
+    "IdentifiedBy":  [
+                         "Ipp"
+                     ],
+    "Scan":  {
+                 "IsMultifunction":  true,
+                 "WsdScan":  false,
+                 "Escl":  false
+             },
+    "ModelRaw":  "Brother MFC-L2750DW series"
+}

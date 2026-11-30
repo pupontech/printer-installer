@@ -1,0 +1,21 @@
+{
+    "Excluded":  [
+
+                 ],
+    "Print":  {
+                  "Fallbacks":  [
+
+                                ],
+                  "Chosen":  "brother-handoff-print-mfc-l2750dw"
+              },
+    "Attempts":  1,
+    "Scan":  {
+                 "Fallbacks":  [
+
+                               ],
+                 "Chosen":  "brother-handoff-scan-mfc-l2750dw"
+             },
+    "InputKinds":  [
+                       "ManualDownload"
+                   ]
+}

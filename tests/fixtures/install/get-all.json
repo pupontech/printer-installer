@@ -1,0 +1,44 @@
+{
+    "SchemaVersion":  1,
+    "Attempt":  0,
+    "Ok":  true,
+    "Reason":  "",
+    "Options":  [
+                    {
+                        "OptionId":  "net-inf",
+                        "Track":  "Print",
+                        "Ok":  true,
+                        "InstallerType":  "Inf",
+                        "Root":  "package\\attempt-0\\net-inf",
+                        "File":  "",
+                        "PrintInf":  "package\\attempt-0\\net-inf\\x64\\BRPRI.INF",
+                        "ScanInf":  "",
+                        "DriverName":  "Brother MFC-L2750DW series"
+                    },
+                    {
+                        "OptionId":  "net-scan-inf",
+                        "Track":  "Scan",
+                        "Ok":  true,
+                        "InstallerType":  "Inf",
+                        "Root":  "package\\attempt-0\\net-scan-inf",
+                        "File":  "",
+                        "PrintInf":  "",
+                        "ScanInf":  "package\\attempt-0\\net-scan-inf\\BRSCAN.INF",
+                        "DriverName":  ""
+                    },
+                    {
+                        "OptionId":  "suite",
+                        "Track":  "Both",
+                        "Ok":  true,
+                        "InstallerType":  "Exe",
+                        "File":  "package\\attempt-3\\suite\\full.exe"
+                    },
+                    {
+                        "OptionId":  "universal-exe",
+                        "Track":  "Print",
+                        "Ok":  true,
+                        "InstallerType":  "Exe",
+                        "File":  "package\\attempt-4\\universal-exe\\u.exe"
+                    }
+                ]
+}

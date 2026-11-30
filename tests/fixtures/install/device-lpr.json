@@ -1,0 +1,2 @@
+{ "SchemaVersion": 1, "Connection": "Network", "Address": "10.0.0.51", "Vendor": "brother", "Model": "MFC-L2750DW",
+  "PortsOpen": { "9100": false, "515": true, "631": false }, "SharedQueues": [] }
