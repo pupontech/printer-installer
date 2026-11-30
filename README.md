@@ -21,8 +21,9 @@ through Windows' own driverless printing (IPP).
 
 ## Quick start
 
-1. Copy the whole `printer-installer` folder to the PC (or open it from a network share).
-2. Double-click **`Run-PrinterInstallerGui.bat`** and say Yes to the administrator prompt.
+1. Download `printer-installer-<version>.zip` from the **Releases** page, right-click it and choose
+   **Extract All...** (or copy the whole `printer-installer` folder to the PC).
+2. Open the extracted folder, double-click **`START-HERE.bat`**, and say Yes to the administrator prompt.
 3. Choose **Install**, type the printer's IP address (or leave it empty to search the network), and click
    through. The window shows the plan and asks once before it changes anything.
 
