@@ -305,6 +305,24 @@ Check ((@(ConvertTo-GuiItems $byId['ExistingQueue'].Buttons | ForEach-Object { [
 Check ([string]$byId['ConfirmReplace'].TypeWord -ceq 'REPLACE' -and [string]$byId['ConfirmUndo'].TypeWord -ceq 'UNDO') 'the destructive confirmations need REPLACE / UNDO typed'
 Check ([bool]$byId['ApprovePlan'].Lock -and [bool]$byId['ApprovePush'].Lock -and [bool]$byId['ConfirmReplace'].Lock -and [bool]$byId['ConfirmUndo'].Lock) 'approving ApprovePlan / ApprovePush / ConfirmReplace / ConfirmUndo locks the window'
 
+Write-Host 'E1b. Choices: printers parsed from the console lines into clickable boxes'
+$pat = [string]$byId['PickPrinter'].Choices.Pattern
+$ch = @(Get-GuiChoices -Lines @('Printers found:', '  1. Brother NC-9300h   (network, 10.0.0.32)', '  2. Brother QL-700   (USB)', '', 'x') -Pattern $pat)
+Check ($ch.Count -eq 2 -and $ch[0].Send -ceq '1' -and $ch[0].Label -ceq 'Brother NC-9300h' -and $ch[0].Detail -ceq 'network, 10.0.0.32' -and $ch[1].Send -ceq '2' -and $ch[1].Label -ceq 'Brother QL-700' -and $ch[1].Detail -ceq 'USB') 'Choices: the two printer lines become two boxes (number, name, where)'
+$ch = @(Get-GuiChoices -Lines @('  1. HP LaserJet Pro   (shared, \\srv01\front desk)', '  2. Canon MF445   (USB, not plugged in yet)') -Pattern $pat)
+Check ($ch.Count -eq 2 -and $ch[0].Detail -ceq 'shared, \\srv01\front desk' -and $ch[1].Detail -ceq 'USB, not plugged in yet') 'Choices: a shared path with backslashes and "not plugged in yet" survive intact'
+$ten = @(); for ($k = 1; $k -le 10; $k++) { $ten += ('{0,3}. Printer number {0}   (network, 10.0.0.{1})' -f $k, (100 + $k)) }
+$ch = @(Get-GuiChoices -Lines (@('=== Step 1: Find', 'old   9. Stale (network, 1.1.1.1)', '=== Step 2: Find', 'Printers found:') + $ten + @('', 'Type a number')) -Pattern $pat -FromLines 40)
+Check ($ch.Count -eq 10 -and $ch[9].Send -ceq '10' -and $ch[9].Label -ceq 'Printer number 10') 'Choices: ten printers; lines before the step started are ignored'
+$ch = @(Get-GuiChoices -Lines @('Printers found:', 'junk (not a printer line', 'random text', '  1.   (USB)', 'Type the number') -Pattern $pat)
+Check ($ch.Count -eq 0) 'Choices: junk lines give no boxes'
+Check (@(Get-GuiChoices -Lines @() -Pattern $pat).Count -eq 0 -and @(Get-GuiChoices -Lines @('  1. A   (USB)') -Pattern '').Count -eq 0 -and @(Get-GuiChoices -Lines @('  1. A   (USB)') -Pattern '(((').Count -eq 0) 'Choices: no lines, an empty pattern or an invalid pattern give no boxes (no error)'
+$ch = @(Get-GuiChoices -Lines (@('  7. Old list (network, 9.9.9.9)', 'something else') + @('  1. New one   (USB)')) -Pattern $pat)
+Check ($ch.Count -eq 1 -and $ch[0].Label -ceq 'New one') 'Choices: only the last run of matching lines counts'
+$pgroups = [regex]::new($pat).GetGroupNames()
+Check (($pgroups -contains 'send') -and ($pgroups -contains 'label') -and ($pgroups -contains 'detail')) 'PickPrinter Choices pattern has the named groups send, label, detail'
+Check ((Get-Content -LiteralPath (Join-Path $ToolRoot 'engine\1-Find.ps1') -Raw).Contains([string]$byId['PickPrinter'].Needles[0])) 'PickPrinter needle is still verbatim in 1-Find.ps1'
+
 if ($isAdmin) { Write-Host 'E2. Window runs against stub engine - SKIPPED: run this test from a window that is NOT elevated (the test hooks refuse to work elevated).' -ForegroundColor Yellow }
 else {
 Write-Host 'E2. The real steps.json against STUB engine scripts, through the real window'
@@ -544,6 +562,12 @@ function Ask {
     return @{ Id = $Id; Text = (Get-Needle $Id); ExitMap = $m; ExitDefault = $d }
 }
 Test-Prompts 'PickPrinter: typing 2 sends 2' @{ Print = @('Printers found:', '  1. Brother', '  2. HP'); Asks = @(Ask 'PickPrinter') } '1-Find.ps1' @{ PickPrinter = @{ Value = '0'; Text = '2' } } @('ANSWER|PickPrinter|2')
+$listLines = @('Printers found:', '  1. Brother NC-9300h   (network, 10.0.0.32)', '  2. Brother QL-700   (USB)', '')
+Test-Prompts 'PickPrinter: clicking box 2 sends 2 to the script' @{ Print = $listLines; Asks = @(Ask 'PickPrinter') } '1-Find.ps1' @{ PickPrinter = @{ Value = 'c1' } } @('ANSWER|PickPrinter|2')
+Test-Prompts 'PickPrinter: clicking box 1 sends 1' @{ Print = $listLines; Asks = @(Ask 'PickPrinter') } '1-Find.ps1' @{ PickPrinter = @{ Value = 'c0' } } @('ANSWER|PickPrinter|1')
+Test-Prompts 'PickPrinter with boxes: the typed box and OK still send the typed text' @{ Print = $listLines; Asks = @(Ask 'PickPrinter') } '1-Find.ps1' @{ PickPrinter = @{ Value = '0'; Text = '10.1.1.9' } } @('ANSWER|PickPrinter|10.1.1.9')
+Test-Prompts 'PickPrinter with boxes: Stop sends S' @{ Print = $listLines; Asks = @(Ask 'PickPrinter') } '1-Find.ps1' @{ PickPrinter = @{ Value = '1' } } @('ANSWER|PickPrinter|S')
+Test-Prompts 'PickPrinter with boxes: closing with the X sends S' @{ Print = $listLines; Asks = @(Ask 'PickPrinter') } '1-Find.ps1' @{} @('ANSWER|PickPrinter|S')
 Test-Prompts 'PickPrinter: Stop sends S' @{ Asks = @(Ask 'PickPrinter') } '1-Find.ps1' @{ PickPrinter = @{ Value = '1' } } @('ANSWER|PickPrinter|S')
 Test-Prompts 'PickPrinter: closing sends S' @{ Asks = @(Ask 'PickPrinter') } '1-Find.ps1' @{} @('ANSWER|PickPrinter|S')
 Test-Prompts 'NoPrinter: typing an address sends it' @{ Asks = @(Ask 'NoPrinter') } '1-Find.ps1' @{ NoPrinter = @{ Value = '0'; Text = '10.1.1.9' } } @('ANSWER|NoPrinter|10.1.1.9')

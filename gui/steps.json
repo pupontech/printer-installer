@@ -1,6 +1,6 @@
 {
   "SchemaVersion": 1,
-  "Note": "The single list of steps the window can run. It only NAMES the tool's own scripts and their arguments, in order (the same stages Run-PrinterInstaller.bat runs). Never put the tool's logic here or in the window. Schema: .claude/skills/script-gui/references/catalog.md in the rinv-ai repo (Asks may also carry Inputs, a list of text boxes: see gui\\Start-Gui.ps1 New-DialogWindow).",
+  "Note": "The single list of steps the window can run. It only NAMES the tool's own scripts and their arguments, in order (the same stages Run-PrinterInstaller.bat runs). Never put the tool's logic here or in the window. Schema: .claude/skills/script-gui/references/catalog.md of the script-gui kit (Asks may also carry Inputs, a list of text boxes: see gui\\Start-Gui.ps1 New-DialogWindow). LOCAL KIT ADDITIONS (not yet in .claude/skills/script-gui/template): Ask Inputs, quote-stripping of typed answers, Before-hooks run before Args are expanded, and Prompts Choices (clickable boxes parsed from the console lines, Gui.Core Get-GuiChoices).",
   "Tool": {
     "Title": "Printer Installer",
     "RequireAdmin": true,
@@ -104,6 +104,12 @@
       "Title": "Which printer?",
       "Message": "Several printers were found (the list is below). Type the number of the one to install, or type its IP address or name.",
       "DetailLines": 14,
+      "Choices": {
+        "Pattern": "^\\s*(?<send>\\d+)\\.\\s+(?<label>.+?)\\s+\\((?<detail>[^()]*)\\)\\s*$",
+        "FromLines": 40, "DetailLines": 0,
+        "Message": "Several printers were found. Click the one to install.",
+        "InputLabel": "Or type an IP address or name", "OkText": "OK"
+      },
       "Input": true,
       "Buttons": [
         { "Text": "Use this printer", "Send": "{Typed}" },

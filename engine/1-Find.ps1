@@ -90,15 +90,27 @@ function New-EntryFromTarget {
     return (New-FoundEntry -Connection 'Network' -Address $addr -HostName $hostName -Sources @($Source))
 }
 
-function Get-EntryLabel {
+function Get-EntryName {
+    # "Brother NC-9300h": the maker once, then the cleaned model. Never empty.
     param($E)
-    $what = (@($E.Manufacturer, $E.Model) | Where-Object { $_ }) -join ' '
-    $src = (@($E.Sources) -join ', ')
-    if ($E.Connection -eq 'Network') { return ('{0,-16} {1}  [{2}]' -f $E.Address, $what, $src) }
-    if ($E.Connection -eq 'Shared') { return ('{0}  [{1}]' -f $E.SharePath, $src) }
-    $state = 'plugged in'
-    if (-not $E.UsbInstanceId) { $state = 'not detected yet' }
-    return ('USB printer ({0})  {1}  [{2}]' -f $state, $what, $src)
+    $mdl = ConvertTo-PiModelName ([string]$E.Model)
+    $name = (@([string]$E.Manufacturer, $mdl) | Where-Object { $_ }) -join ' '
+    if (-not $name) { $name = 'Unknown printer' }
+    return $name
+}
+
+function Get-EntryLabel {
+    # One line per printer: name first, then where it is in brackets. The window turns each numbered line
+    # "  1. <name>   (<where>)" into a clickable box (gui\steps.json, prompt PickPrinter, Choices) - keep
+    # the shape: number, dot, name, then ONE trailing "(...)". How it was found goes to the log only.
+    param($E)
+    $name = Get-EntryName $E
+    Write-PiLog ('found {0} via {1}' -f $name, (@($E.Sources) -join ', '))
+    $name = $name.Replace('(', '').Replace(')', '')
+    if ($E.Connection -eq 'Network') { return ('{0}   (network, {1})' -f $name, $E.Address) }
+    if ($E.Connection -eq 'Shared') { return ('{0}   (shared, {1})' -f $name, $E.SharePath) }
+    if (-not $E.UsbInstanceId) { return ('{0}   (USB, not plugged in yet)' -f $name) }
+    return ('{0}   (USB)' -f $name)
 }
 
 try {
@@ -137,8 +149,9 @@ try {
             $vk = Get-PiVendorKey $d
             $mfr = ''
             if ($vk -ne 'other') { $mfr = $vk.Substring(0, 1).ToUpperInvariant() + $vk.Substring(1) }
-            $short = $d
-            if ($short.Length -gt 50) { $short = $short.Substring(0, 50) }
+            # sysDescr is "Brother NC-9300h, Firmware Ver.Z  ,MID 84U-H7G": keep the part before the first comma.
+            $short = ConvertTo-PiModelName (($d -split ',')[0])
+            if ($short.Length -gt 50) { $short = $short.Substring(0, 50).Trim() }
             Add-Found (New-FoundEntry -Connection 'Network' -Address $s.Address -Manufacturer $mfr -Model $short -Sources @('Snmp'))
         }
         foreach ($u in @(Get-PiUsbPrinters)) {
@@ -146,7 +159,7 @@ try {
         }
         foreach ($q in @(Get-PiExistingQueues)) {
             if (($q.PortType -eq 'TcpIp' -or $q.PortType -eq 'Wsd' -or $q.PortType -eq 'Ipp') -and $q.HostAddress) {
-                Add-Found (New-FoundEntry -Connection 'Network' -Address $q.HostAddress -Model $q.DriverName -Sources @('ExistingQueue'))
+                Add-Found (New-FoundEntry -Connection 'Network' -Address $q.HostAddress -Model (ConvertTo-PiModelName $q.DriverName) -Sources @('ExistingQueue'))
             }
         }
         if ($PrintServer) {
@@ -155,9 +168,9 @@ try {
             if ($sq.Count -eq 0) { Write-PiLog ('No queues read from {0} (unreachable, or no rights).' -f $PrintServer) -Level Warn -Show }
             foreach ($q in $sq) {
                 if ($q.PortType -eq 'TcpIp' -and $q.HostAddress) {
-                    Add-Found (New-FoundEntry -Connection 'Network' -Address $q.HostAddress -Model $q.DriverName -Sources @('PrintServer'))
+                    Add-Found (New-FoundEntry -Connection 'Network' -Address $q.HostAddress -Model (ConvertTo-PiModelName $q.DriverName) -Sources @('PrintServer'))
                 } elseif ($q.Shared -and $q.ShareName) {
-                    Add-Found (New-FoundEntry -Connection 'Shared' -HostName $PrintServer -SharePath ('\\{0}\{1}' -f $PrintServer, $q.ShareName) -Model $q.DriverName -Sources @('PrintServer'))
+                    Add-Found (New-FoundEntry -Connection 'Shared' -HostName $PrintServer -SharePath ('\\{0}\{1}' -f $PrintServer, $q.ShareName) -Model (ConvertTo-PiModelName $q.DriverName) -Sources @('PrintServer'))
                 }
             }
         }

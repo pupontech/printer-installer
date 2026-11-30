@@ -712,6 +712,37 @@ function Get-GuiPendingPrompt {
     return [pscustomobject]@{ Kind = 'Unknown'; Row = $null; Text = $t }
 }
 
+function Get-GuiChoices {
+    # "Choices" of a prompt row: the console lines printed since the step started (up to the question) are
+    # matched against a regex with named groups send / label / detail; each match is one clickable box.
+    # Only the LAST run of consecutive matching lines counts (blank lines do not break a run). No match, an
+    # empty or invalid pattern -> an empty list (the window then shows the plain dialog). No WPF types here.
+    param([string[]]$Lines, [string]$Pattern, [int]$FromLines = 40)
+    $out = @()
+    if ([string]::IsNullOrEmpty($Pattern) -or $null -eq $Lines) { return $out }
+    $all = @($Lines)
+    $start = 0
+    for ($i = 0; $i -lt $all.Count; $i++) { if (([string]$all[$i]).StartsWith('=== Step')) { $start = $i + 1 } }
+    $slice = @()
+    if ($start -lt $all.Count) { $slice = @($all[$start..($all.Count - 1)]) }
+    if ($FromLines -gt 0 -and $slice.Count -gt $FromLines) { $slice = @($slice[($slice.Count - $FromLines)..($slice.Count - 1)]) }
+    try { $re = New-Object System.Text.RegularExpressions.Regex($Pattern) } catch { return $out }
+    $cur = @(); $last = @()
+    foreach ($l in $slice) {
+        $t = ([string]$l).TrimEnd("`r")
+        $m = $re.Match($t)
+        if ($m.Success -and $m.Groups['send'].Success -and $m.Groups['label'].Success -and $m.Groups['label'].Value.Trim() -ne '') {
+            $detail = ''
+            if ($m.Groups['detail'].Success) { $detail = $m.Groups['detail'].Value.Trim() }
+            $cur += [pscustomobject]@{ Send = $m.Groups['send'].Value.Trim(); Label = $m.Groups['label'].Value.Trim(); Detail = $detail }
+        } elseif ($t.Trim() -ne '') {
+            if ($cur.Count -gt 0) { $last = $cur; $cur = @() }
+        }
+    }
+    if ($cur.Count -gt 0) { return $cur }
+    return $last
+}
+
 function Set-GuiPromptDismissed {
     param($Child, [string]$Text)
     $Child.DismissedTail = $Text
@@ -763,4 +794,4 @@ Export-ModuleMember -Function `
     Get-GuiNextAction, Get-GuiAsk, Set-GuiAnswer, Update-GuiCapture, Complete-GuiAction, Get-GuiFinalStatus, Get-GuiResultItems, `
     Set-GuiConsoleEncoding, Restore-GuiConsoleEncoding, `
     Start-GuiChild, Update-GuiChild, Send-GuiAnswer, Stop-GuiChild, `
-    Get-GuiPromptTable, Get-GuiPendingPrompt, Set-GuiPromptDismissed, Resolve-GuiPromptSend, Save-GuiSession
+    Get-GuiPromptTable, Get-GuiPendingPrompt, Get-GuiChoices, Set-GuiPromptDismissed, Resolve-GuiPromptSend, Save-GuiSession

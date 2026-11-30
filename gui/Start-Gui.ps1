@@ -280,7 +280,7 @@ function New-DialogWindow {
     # Buttons: @{ Text; Value; NeedsWord } hashtables or JSON objects (read with Get-GuiProp only).
     param(
         [string]$Title, [string]$Message, [string]$Detail = '', $Buttons,
-        $Checks = @(), [switch]$TextInput, [string]$InputLabel = '', [string]$InputDefault = '', [string]$TypeWord = '', $Inputs = @()
+        $Checks = @(), [switch]$TextInput, [string]$InputLabel = '', [string]$InputDefault = '', [string]$TypeWord = '', $Inputs = @(), $Choices = @()
     )
     $w = New-Object System.Windows.Window
     $w.Title = $Title; $w.SizeToContent = 'WidthAndHeight'; $w.MaxWidth = 660; $w.ResizeMode = 'NoResize'
@@ -306,6 +306,56 @@ function New-DialogWindow {
         $d.Padding = New-Object System.Windows.Thickness(8, 6, 8, 6)
         $d.Background = Get-Brush 'SurfaceSunken'; $d.Foreground = Get-Brush 'Foreground'; $d.BorderBrush = Get-Brush 'Border'
         [void]$sp.Children.Add($d)
+    }
+    # One click handler for every button of the dialog (answer boxes and the normal buttons).
+    $onClick = {
+        param($s, $e)
+        $dw = [System.Windows.Window]::GetWindow($s)
+        $script:DlgValue = [string]$s.Tag
+        $script:DlgChecks = @{}
+        foreach ($k in @($dw.Tag.Checks.Keys)) { $script:DlgChecks[$k] = [bool]$dw.Tag.Checks[$k].IsChecked }
+        if ($dw.Tag.Text) { $script:DlgText = [string]$dw.Tag.Text.Text }
+        $script:DlgTexts = @{}
+        foreach ($k in @($dw.Tag.Texts.Keys)) { $script:DlgTexts[$k] = [string]$dw.Tag.Texts[$k].Text }
+        $dw.Close()
+    }
+    # Choices: one big clickable box per answer the tool offered (steps.json Prompts "Choices"). Label in
+    # bold, detail smaller and muted below it; scrolls after about six. Each is a real Button (Tab, Enter and
+    # Space work) with a spoken name, and the detail says the state in words.
+    $cl = @($Choices)
+    if ($cl.Count -gt 0) {
+        $scroll = New-Object System.Windows.Controls.ScrollViewer
+        $scroll.VerticalScrollBarVisibility = 'Auto'; $scroll.MaxHeight = 330
+        $scroll.Margin = New-Object System.Windows.Thickness(0, 12, 0, 0)
+        $stack = New-Object System.Windows.Controls.StackPanel
+        $ci = 0
+        foreach ($c in $cl) {
+            $cb2 = New-Object System.Windows.Controls.Button
+            $cb2.Tag = 'c' + $ci; $cb2.HorizontalContentAlignment = 'Left'; $cb2.HorizontalAlignment = 'Stretch'
+            $cb2.Margin = New-Object System.Windows.Thickness(0, 0, 8, 8); $cb2.MinWidth = 440
+            Set-ButtonStyle $cb2 'Secondary'
+            $cb2.Padding = New-Object System.Windows.Thickness(14, 10, 14, 10)
+            $inner = New-Object System.Windows.Controls.StackPanel
+            $inner.HorizontalAlignment = 'Left'
+            $t1 = New-Object System.Windows.Controls.TextBlock
+            $t1.Text = [string](Get-GuiProp $c 'Label' ''); $t1.FontWeight = 'SemiBold'; $t1.FontSize = 14; $t1.TextWrapping = 'Wrap'
+            $t1.HorizontalAlignment = 'Left'; $t1.Foreground = Get-Brush 'Foreground'
+            [void]$inner.Children.Add($t1)
+            $detailText = [string](Get-GuiProp $c 'Detail' '')
+            if ($detailText) {
+                $t2 = New-Object System.Windows.Controls.TextBlock
+                $t2.Text = $detailText; $t2.FontSize = 12; $t2.TextWrapping = 'Wrap'; $t2.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
+                $t2.HorizontalAlignment = 'Left'; $t2.Foreground = Get-Brush 'Muted'
+                [void]$inner.Children.Add($t2)
+            }
+            $cb2.Content = $inner
+            [System.Windows.Automation.AutomationProperties]::SetName($cb2, ($t1.Text + $(if ($detailText) { ', ' + $detailText } else { '' })))
+            $cb2.add_Click($onClick)
+            [void]$stack.Children.Add($cb2)
+            $ci++
+        }
+        $scroll.Content = $stack
+        [void]$sp.Children.Add($scroll)
     }
     $tag = @{ Checks = @{}; Text = $null; Texts = @{}; Word = $TypeWord; Gated = @() }
     foreach ($c in @($Checks)) {
@@ -367,17 +417,7 @@ function New-DialogWindow {
         $needs = ($TypeWord -and [bool](Get-GuiProp $b 'NeedsWord' $false))
         Set-ButtonStyle $btn $(if ($needs) { 'Danger' } else { 'Secondary' })
         if ($needs) { $btn.IsEnabled = $false; $tag.Gated += $btn }
-        $btn.add_Click({
-                param($s, $e)
-                $dw = [System.Windows.Window]::GetWindow($s)
-                $script:DlgValue = [string]$s.Tag
-                $script:DlgChecks = @{}
-                foreach ($k in @($dw.Tag.Checks.Keys)) { $script:DlgChecks[$k] = [bool]$dw.Tag.Checks[$k].IsChecked }
-                if ($dw.Tag.Text) { $script:DlgText = [string]$dw.Tag.Text.Text }
-                $script:DlgTexts = @{}
-                foreach ($k in @($dw.Tag.Texts.Keys)) { $script:DlgTexts[$k] = [string]$dw.Tag.Texts[$k].Text }
-                $dw.Close()
-            })
+        $btn.add_Click($onClick)
         [void]$wp.Children.Add($btn)
     }
     if ($TypeWord) {
@@ -397,7 +437,7 @@ function Show-Dialog {
     # (case-sensitive), so the approval is the operator's own typing, never a button alone.
     param(
         [string]$Id, [string]$Title, [string]$Message, [string]$Detail = '', $Buttons,
-        $Checks = @(), [switch]$TextInput, [string]$InputLabel = '', [string]$InputDefault = '', [string]$TypeWord = '', $Inputs = @()
+        $Checks = @(), [switch]$TextInput, [string]$InputLabel = '', [string]$InputDefault = '', [string]$TypeWord = '', $Inputs = @(), $Choices = @()
     )
     if ($script:TestMode) {
         $t = Get-TestAnswer $Id
@@ -414,7 +454,7 @@ function Show-Dialog {
         return [pscustomobject]@{ Value = [string](Get-GuiProp $t 'Value' ''); Checks = $ticked; Text = [string](Get-GuiProp $t 'Text' ''); Texts = $typed }
     }
     $script:DlgValue = $null; $script:DlgChecks = @{}; $script:DlgText = $null; $script:DlgTexts = @{}
-    $w = New-DialogWindow -Title $Title -Message $Message -Detail $Detail -Buttons $Buttons -Checks $Checks -TextInput:$TextInput -InputLabel $InputLabel -InputDefault $InputDefault -TypeWord $TypeWord -Inputs $Inputs
+    $w = New-DialogWindow -Title $Title -Message $Message -Detail $Detail -Buttons $Buttons -Checks $Checks -TextInput:$TextInput -InputLabel $InputLabel -InputDefault $InputDefault -TypeWord $TypeWord -Inputs $Inputs -Choices $Choices
     $script:InDialog = $true
     try { [void]$w.ShowDialog() } finally { $script:InDialog = $false }
     if ($null -eq $script:DlgValue) { return $null }
@@ -450,9 +490,34 @@ function Resolve-Prompt {
         $i++
     }
     $word = [string](Get-GuiProp $row 'TypeWord' '')
+    # "Choices": answers the tool printed as lines become clickable boxes; no match = the plain dialog.
+    $choiceSpec = Get-GuiProp $row 'Choices' $null
+    $choices = @(); $choiceBoxes = @()
+    $detailLines = [int](Get-GuiProp $row 'DetailLines' 0)
+    $inputLabel = ''
+    $dialogMessage = [string](Get-GuiProp $row 'Message' $Pending.Text)
+    if ($choiceSpec) {
+        $consoleLines = @($ui.ConsoleBox.Text -split "`r?`n")
+        $choices = @(Get-GuiChoices -Lines $consoleLines -Pattern ([string](Get-GuiProp $choiceSpec 'Pattern' '')) -FromLines ([int](Get-GuiProp $choiceSpec 'FromLines' 40)))
+        if ($choices.Count -gt 0) {
+            foreach ($c in $choices) { $choiceBoxes += @{ Label = $c.Label; Detail = $c.Detail } }
+            $detailLines = [int](Get-GuiProp $choiceSpec 'DetailLines' 0)
+            $inputLabel = [string](Get-GuiProp $choiceSpec 'InputLabel' '')
+            $dialogMessage = [string](Get-GuiProp $choiceSpec 'Message' $dialogMessage)
+            $okText = [string](Get-GuiProp $choiceSpec 'OkText' '')
+            if ($okText -and $buttons.Count -gt 0) { $buttons[0].Text = $okText }
+        }
+    }
     $r = Show-Dialog -Id ([string]$row.Id) -Title ([string](Get-GuiProp $row 'Title' 'The tool asks')) `
-        -Message ([string](Get-GuiProp $row 'Message' $Pending.Text)) -Detail (Get-RecentConsole ([int](Get-GuiProp $row 'DetailLines' 0))) `
-        -Buttons $buttons -TextInput:([bool](Get-GuiProp $row 'Input' $false)) -TypeWord $word
+        -Message $dialogMessage -Detail (Get-RecentConsole $detailLines) `
+        -Buttons $buttons -TextInput:([bool](Get-GuiProp $row 'Input' $false)) -InputLabel $inputLabel -TypeWord $word -Choices $choiceBoxes
+    if ($r -and $r.Value -match '^c(\d+)$' -and [int]$Matches[1] -lt $choices.Count) {
+        # A box was clicked: its own answer goes to the script, exactly as a button would.
+        $pick = $choices[[int]$Matches[1]]
+        Send-GuiAnswer -Child $child -Text ([string]$pick.Send)
+        Add-ConsoleNote ('Chose: ' + $pick.Label + $(if ($pick.Detail) { ' (' + $pick.Detail + ')' } else { '' }))
+        return
+    }
     $idx = $null; $typed = ''
     if ($r) { $idx = $r.Value; $typed = [string]$r.Text }
     $s = Resolve-GuiPromptSend -Row $row -ButtonIndex $idx -Typed $typed
